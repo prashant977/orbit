@@ -7,14 +7,14 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from freefall import cli, providers
-from freefall.act import backend
-from freefall.act.quartz import DryRunBackend
-from freefall.capture import backends, displays
-from freefall.config import Config
-from freefall.providers.fake import FakeProvider
-from freefall.telemetry import read_run
-from freefall.types import DisplayGeometry
+from orbit import cli, providers
+from orbit.act import backend
+from orbit.act.quartz import DryRunBackend
+from orbit.capture import backends, displays
+from orbit.config import Config
+from orbit.providers.fake import FakeProvider
+from orbit.telemetry import read_run
+from orbit.types import DisplayGeometry
 
 
 @pytest.mark.parametrize("when", ["startup", "between turns", "during turn"])

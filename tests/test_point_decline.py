@@ -10,10 +10,10 @@ import asyncio
 
 import pytest
 
-from freefall.act.executor import ExecResult
-from freefall.config import Config
-from freefall.decide import get_decider
-from freefall.point.dexter import PointResult
+from orbit.act.executor import ExecResult
+from orbit.config import Config
+from orbit.decide import get_decider
+from orbit.point.dexter import PointResult
 
 from test_brain import make
 

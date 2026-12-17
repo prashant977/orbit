@@ -1,13 +1,17 @@
-# Freefall for Windows
+# Orbit for Windows
+
+Orbit is a Windows-focused, MIT-licensed personal fork of
+[Freefall](https://github.com/walidboulanouar/freefall). The shared brain,
+Python package, and environment variables use Orbit names.
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
-backends. One binary, `freefall-windows`, talks to the brain over the loopback
+backends. One binary, `orbit-windows`, talks to the brain over the loopback
 WebSocket like the macOS app does.
 
 ```
-freefall-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
+orbit-windows [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
                  [--mode dry-run|background|guide] [--private APP] [--seconds N]
-freefall-windows --fake ...      # fake backends, any OS: nothing captured or touched
+orbit-windows --fake ...      # fake backends, any OS: nothing captured or touched
 ```
 
 Dry-run is the default. Full screen is the default capture scope; `--private
@@ -23,7 +27,7 @@ Command results and replies go to stdout. The exit status is 0 when the task
 is done, when you stopped it with Esc twice, or when there was no `--text`
 (a connection check); 1 when the brain stopped the task, `--seconds` ran out
 first or the run failed (no brain, for one), with the reason on stderr; 2 for bad arguments, including a blank
-`--text`. The Linux client (`freefall-linux`) shares this runner.
+`--text`. The Linux client (`orbit-linux`) shares this runner.
 
 If every build script fails on Windows with `LNK1104: cannot open file
 ...build_script_build-*.exe`, the checkout path is too long: files under
@@ -34,6 +38,112 @@ session:
 ```powershell
 $env:CARGO_TARGET_DIR = "C:\ft"
 ```
+
+## Installing the app (OrbitSetup.exe)
+
+`clients\windows\packaging\build-setup.ps1` builds
+`clients\windows\packaging\out\OrbitSetup-<version>.exe` (about 720 MB) for
+Windows 10 2004 or later, x64:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.ps1
+```
+
+- Windows asks for administrator rights when it starts. It installs to Program
+  Files with its own .NET, Python, speech model, voice and Codex program.
+- Claude Code is downloaded from Anthropic during the install (pinned version
+  and hash), because its licence does not allow packing it. Without a
+  connection the rest is installed, and "Sign in with Claude" fetches it later.
+- Orbit then opens with a short setup: AI and sign-in, voice, what it may do.
+  Until that is finished it stays in practice mode.
+- "Give Orbit administrator rights" makes a scheduled task, "Orbit
+  (administrator)", that starts Orbit with them and without a question each
+  time. Any mistake, or any text on the screen that misleads the model, then has
+  those rights too. Turn it off in Settings, Control. Files and Settings pages
+  Orbit opens do not get them. Windows' own permission questions cannot be
+  answered by Orbit.
+- The file is not signed: SmartScreen shows "More info", "Run anyway". A PC with
+  Smart App Control on blocks it.
+- Uninstalling leaves `%APPDATA%\Orbit` and the keys in Credential Manager.
+
+The Claude sign-in is for your own PCs. Do not give the setup to other people
+with it: see "Everything else" below.
+
+## The Orbit app (voice control)
+
+`clients\windows\orbit-app.cmd` builds and starts the desktop app from a source
+checkout (needs the .NET 8 SDK, a `.venv` with the `voice` and `local-stt`
+extras, and `orbit speech-model install whisper:small`). It shows an animated
+orb above the clock and an icon in the tray.
+
+- **The orb.** Tap it to talk, double tap to open the panel, drag to move it,
+  right click for the menu. It is grey while starting, moves with your voice
+  while listening, swirls while thinking and turns amber when it asks you
+  something.
+- **Wake word.** Say "Hey Orbit, open Notepad", "Listen, Orbit, ..." or just
+  "Orbit" and then the request. Settings can change the word, take every
+  sentence it hears ("Anything I say"), or turn listening off.
+- **Conversation.** One tap on the orb (or the wake word) starts it. After each
+  request Orbit listens for 90 more seconds without the wake word, and each new request starts that again. It remembers
+  the last few requests, so "now the next one" works. "Thank you" ends it.
+- **Resting.** "Wait", "hold on", "rest" or "be quiet" makes it idle until you
+  say "Orbit". In the middle of a task that stops the task, and "Orbit,
+  continue" takes it up again after a look at the screen.
+- **Changing your mind.** While Orbit works, "stop" ends the request and "Orbit,
+  make it blue instead" changes it; so does typing in the panel. "Forget
+  everything" clears what it remembers of the conversation.
+- **Files.** "Find my Goa photos", "open the latest PDF in Downloads", "move it to
+  Documents", "read that note to me". It sees your own folders and other drives,
+  never program data, hidden files or files that look like they hold passwords
+  or keys. It never overwrites, and asks before anything goes to the Recycle Bin.
+- **Windows settings.** The desktop background, volume, brightness, dark mode,
+  lock, sleep, shut down and restart (the last three ask first), and any page of
+  Settings.
+- **Show me.** "Show me where to click" draws on the screen and clicks nothing.
+- **Your instructions** (Settings, Control) are followed in every request, and
+  "remember for Outlook: sign with my name" is followed in that app.
+- **Talking back.** Replies are read aloud with a natural voice that runs on this PC
+  (Kokoro: install the `natural-voice` extra, then run
+  `python -m orbit.audio.tts` once, about 350 MB). Say "change your voice" or
+  pick one in Settings. Without it Orbit uses the voices built into Windows
+  (Hindi needs a Hindi voice installed). By default it speaks only when you
+  asked something, when it needs you, or when something went wrong; otherwise a
+  soft chime says it is done (Settings, Voice, Talk back).
+- **Talking over it.** While the natural voice talks, "Orbit, ...", "stop" and
+  "wait" cut in: Orbit takes its own voice out of the microphone
+  (`src/orbit/audio/echo.py`) and turns itself down when it hears someone. It is
+  deaf for about the first second of a reply, and for all of it with a Windows
+  voice. Esc or a tap on the orb works too. "Read the screen" reads it to you.
+- **Keys.** Hold Ctrl+Shift+Space (Ctrl+Alt+O if another app has it), speak,
+  let go. A quick tap listens until you pause. You can also type in the panel.
+- **Built-in commands** need no AI: "open Notepad", "open github dot com",
+  "google weather in Delhi", "scroll down", "volume up", "switch window",
+  "minimize the window".
+- **Signing in.** "Sign in with Claude" and "Sign in with ChatGPT" (on the panel
+  when needed, and in Settings) run Claude Code's and Codex's own sign-in, which
+  opens the browser. Those programs keep the sign-in; Orbit never sees the
+  password. It is the same account they use elsewhere on this PC. Gemini and
+  DeepSeek have no sign-in for other apps: "Get a key" opens the page that makes
+  one.
+- **Everything else** goes to the AI service you chose, with screenshots of your
+  screen. Claude and ChatGPT count toward your plan's limits. Claude Code and
+  Codex run with their own tools off and get only Orbit's `screen`, `act`,
+  `files`, `system` and `show` tools (`src/orbit/desk_tools.py`, with
+  `claude_code.py`, `codex_agent.py`, and `key_agent.py` for keys).
+  This is for your own use: Anthropic does not let an app route
+  [other people's requests](https://code.claude.com/docs/en/legal-and-compliance)
+  through a Claude plan. API keys are kept in Windows Credential Manager.
+- **Safety.** The setup asks whether Orbit may click and type; off is practice
+  mode. Risky actions wait for Allow in the panel, and no answer in
+  a minute is a no. Esc twice stops everything; so does using the mouse or
+  keyboard yourself (moving the mouse alone does not stop a built-in command).
+- **Limits.** Windows that run as administrator can be controlled only by the
+  installed app with administrator rights on.
+
+The app (`app/`, WinForms) starts `orbit desktop`, a Python process that does
+the listening, planning and input; they exchange JSON lines, documented at the
+top of `src/orbit/desktop.py`. Speech is transcribed on this PC. The Rust
+client described below is separate and still only plans or works in the background.
 
 ## What each part does
 
@@ -54,13 +164,13 @@ the agent) applies while commands run or the agent holds a key or button,
 and not in background or guide mode, as in the macOS app: the rest of the
 batch never runs and held keys are let go.
 
-Esc twice may not reach Freefall while a window running as administrator
+Esc twice may not reach Orbit while a window running as administrator
 has focus: Windows does not pass input meant for an elevated window to a
 non-elevated process's hooks. Click a normal window first, or close the
-terminal running `freefall-windows`. The client says so before the first frame.
+terminal running `orbit-windows`. The client says so before the first frame.
 
 Drive mode needs a consent UI the headless binary does not have, so
-`freefall-windows` refuses `--mode drive` today (TODO in
+`orbit-windows` refuses `--mode drive` today (TODO in
 `clients/core/src/runner.rs`). The drive fixes above are tested with fakes on
 any OS and, on the Windows runner, by `tests/e2e_windows.rs`; none has run on
 a real desktop yet.
@@ -69,6 +179,74 @@ The session sends `platform: "windows"` in `session.create`, so the brain plans
 ctrl shortcuts (`cmd` is the Windows key there), the safety gate confirms
 Shift+Delete and checks other combos for risk, and typed text goes through
 the Windows shell deny rules.
+
+## Voice requests
+
+The MSI's Start menu client accepts `/voice` at its task prompt. It listens for
+one spoken request, transcribes it with the configured `stt` provider, and
+sends the resulting text to the configured planner provider. The MSI bundles
+microphone input, but not the optional on-device speech runtime. Its default
+OpenAI transcriber needs `OPENAI_API_KEY` or another configured provider key.
+At the task prompt, type `/voice`, wait for `LISTENING NOW`, say "Orbit, say
+hello," and pause briefly. Orbit detects the end automatically; press Ctrl+C
+to cancel listening.
+
+The Start menu also has **Orbit Voice Check**, a window for checking one
+utterance. It shows when the microphone is listening, the recognized transcript,
+and whether Orbit detected a request. It never captures the screen or runs the
+planner. The window uses the configured speech-to-text provider, so its
+privacy note identifies whether audio stays local or is sent for transcription.
+
+For a fully local source-checkout test, double-click
+`clients\windows\voice-test.cmd`. It uses the checkout's `.venv` and
+`whisper:small`; install the `voice` and `local-stt` extras and the model first
+using the commands above. Audio stays on this PC and the test does not call a
+planner.
+
+For private, offline speech recognition from a source install:
+
+```powershell
+python -m pip install -e ".[voice,local-stt]"
+orbit speech-model install whisper:small
+orbit run --voice --stt whisper:small --provider fake:demo --decider local --dry-run
+```
+
+The local model keeps audio on this PC; the fake planner makes no provider API
+calls. This example only plans actions: dry-run mode does not click or type.
+
+Voice requests use the same dry-run mode as typed tasks: they plan and show
+what they would do but do not click or type. Realtime audio conversation and
+spoken model replies are not implemented in the Windows client yet.
+
+## Claude Desktop
+
+Orbit's MCP server can give Claude Desktop a local screen-observation and
+dry-run planning toolset without an Anthropic API key. Add this server to
+`%APPDATA%\Claude\claude_desktop_config.json`, replacing the path with the
+absolute path to this checkout and merging it into any existing `mcpServers`:
+
+```json
+{
+  "mcpServers": {
+    "orbit": {
+      "command": "C:\\path\\to\\orbit\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "orbit.cli", "mcp"],
+      "env": {
+        "ORBIT_PROVIDER": "fake:demo",
+        "ORBIT_DECIDER": "local"
+      }
+    }
+  }
+}
+```
+
+Restart Claude Desktop, then ask it to call `orbit_observe` to inspect the
+screen and `orbit_act` to produce a safety-checked plan. Claude Desktop
+receives any screen image you ask it to observe and processes it through your
+Claude account. The environment keeps Orbit's own planner offline. Without
+a connected app client, the MCP server is dry-run only: it cannot click or
+type. The Windows preview does not yet include a desktop app that supplies a
+live MCP input backend.
 
 Coordinates: the client is per-monitor DPI aware (v2), so global points are
 physical pixels and every display reports scale 1. Full-screen capture uses
@@ -86,7 +264,7 @@ make test-clients      # plus the real brain: tests/brain_platform.rs checks ctr
 ```
 
 `tests/e2e_windows.rs` runs on a real Windows desktop only (the
-`windows-latest` CI job sets `FREEFALL_WINDOWS_E2E=1`): it starts the brain
+`windows-latest` CI job sets `ORBIT_WINDOWS_E2E=1`): it starts the brain
 with a scripted fake model and the fixture app (`src/bin/fixture.rs`: a Name
 field, a Password field holding a known secret, a button), binds to the
 fixture in Private mode, types into the field and presses the button through
@@ -108,20 +286,22 @@ above are fully tested on macOS.
 
 ## Packaging
 
-`packaging/build-msi.ps1` builds `Freefall-<version>-x64.msi` (WiX 5, pinned):
-the release client in `bin\` (added to PATH), the python.org Windows
+`packaging/build-msi.ps1` builds a per-user `Orbit-<version>-x64.msi`
+(WiX 5, pinned), so installation does not need administrator approval. Orbit
+runs with the installing user's privileges and adds its `bin\` directory to
+that user's PATH: the release client, the python.org Windows
 embeddable Python in `brain\python\` (version and SHA-256 pinned in the
-script), the brain and its dependencies next to it, `freefall-brain.cmd`
-to start it on loopback, and `freefall.cmd`, the Start menu entry. Only
-`bin\` goes on PATH, so `bin\freefall-brain.cmd` runs the brain launcher one
-folder up: `freefall-brain.cmd` (arguments pass through, e.g. `--port 8799`)
-and `freefall-windows` both work by name in a new terminal (public #1105).
+script), the brain and its dependencies next to it, `orbit-brain.cmd`
+to start it on loopback, and `orbit.cmd`, the Start menu entry. Only
+`bin\` goes on the installing user's PATH, so `bin\orbit-brain.cmd` runs the brain launcher one
+folder up: `orbit-brain.cmd` (arguments pass through, e.g. `--port 8799`)
+and `orbit-windows` both work by name in a new terminal (public #1105).
 
-- **Started by hand.** `freefall-windows` run from a terminal, without
+- **Started by hand.** `orbit-windows` run from a terminal, without
   `--fake`, starts the bundled brain itself when nothing listens at `--brain`
   (public #1213: it used to stop at "connection refused"). It finds the brain
   one folder above its own `bin\` (`brain\python\python.exe`), runs it the
-  way `freefall-brain.cmd` does on the `--brain` port, waits up to a minute
+  way `orbit-brain.cmd` does on the `--brain` port, waits up to a minute
   for it to listen, prints its notes (a missing model key, for one), and
   stops it when the run ends; the brain also exits when the client's pipe to
   it closes. If the brain exits before it listens, never listens, or dies
@@ -131,24 +311,24 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   install adds how to start a brain to "cannot reach the brain".
 
 - **What a user sees.** The installer shows the license, its progress and a
-  last page that says where Freefall was installed and that it is in the
+  last page that says where Orbit was installed and that it is in the
   Start menu (WiX's UI extension, pinned to the WiX version). The Start menu
-  entry "Freefall" (all users) runs `freefall.cmd`. It first says that the
+  entry "Orbit" (for the installing user) runs `orbit.cmd`. It first says that the
   Windows preview plans each task and shows what it would do, and does not
   click or type yet. It starts the brain in its own minimized window through
-  `freefall-brain.cmd`, unless a brain already answers. It waits up to a
-  minute for the connection check to pass (`freefall-windows --fake` with no
+  `orbit-brain.cmd`, unless a brain already answers. It waits up to a
+  minute for the connection check to pass (`orbit-windows --fake` with no
   task: fake backends, so the check installs no input hooks and captures no
-  screen), then asks for tasks and runs each one with `freefall-windows` in
+  screen), then asks for tasks and runs each one with `orbit-windows` in
   dry-run. `cmd.exe` runs both launchers, so no new program ships for them;
-  the build writes them with CRLF line ends. Apps and features lists Freefall
+  the build writes them with CRLF line ends. Apps and features lists Orbit
   with links to the project and its issues, and removes it.
 - **Install check.** The `msi` CI job and the release job run
   `packaging/check-msi.ps1` on the runner after the build. It installs the
   MSI silently and checks the Apps and features entry (name, version,
   publisher, uninstall command), the Start menu entry and its target, the
   installed files, that the installed brain imports, and, with the PATH a
-  new terminal gets, that `freefall-brain.cmd` and `freefall-windows` are
+  new terminal gets, that `orbit-brain.cmd` and `orbit-windows` are
   found by name and the brain starts by name. Then it uninstalls
   and checks that the entry, the Start menu entry and the folder are gone.
 
@@ -190,7 +370,7 @@ and `freefall-windows` both work by name in a new terminal (public #1105).
   wheels (cffi, cryptography, msgpack, pillow, pydantic-core, pywin32,
   rpds-py, websockets). The build prints them; Smart App Control judges those
   by reputation.
-- **Isolated brain:** `freefall-brain.cmd` runs `python.exe -I -B`, so user
+- **Isolated brain:** `orbit-brain.cmd` runs `python.exe -I -B`, so user
   site-packages, `PYTHONPATH` and `PYTHONUSERBASE` cannot load code into it.
 - **No build-machine paths:** the client is built with `--remap-path-prefix`
   for the checkout and the cargo home, pip installs with `--no-compile`,

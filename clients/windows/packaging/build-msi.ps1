@@ -1,21 +1,22 @@
 <#
 .SYNOPSIS
-  Build the Freefall MSI for Windows x64: the client and the bundled brain.
+  Build the Orbit MSI for Windows x64: the client and the bundled brain.
 
 .DESCRIPTION
-  1. cargo build --locked --release of freefall-windows.
-  2. The python.org Windows embeddable Python (pinned version and SHA-256
+  1. cargo build --locked --release of orbit-windows.
+  2. Publish the self-contained Windows voice-check window.
+  3. The python.org Windows embeddable Python (pinned version and SHA-256
      below). Its python.exe, DLLs and .pyd files are signed by the Python
      Software Foundation, so Windows Smart App Control (signed or reputable
      code only) lets the brain start (public #810: the unsigned
      python-build-standalone _asyncio.pyd and _overlapped.pyd were blocked).
      The build fails unless each one is validly signed by its exact expected
      signer (the PSF, or Microsoft for the two Visual C++ runtime DLLs).
-  3. The brain's dependencies from the hash lock scripts\brain-lock-windows.txt
+  4. The brain's dependencies from the hash lock scripts\brain-lock-windows.txt
      (--require-hashes --no-deps, wheels only, PyPI only, no pip config), then
      the brain built offline from this checkout, by a host Python of the same
      minor version (the embeddable one has no pip).
-  4. WiX Toolset 5 (pinned) builds out\Freefall-<version>-x64.msi.
+  5. WiX Toolset 5 (pinned) builds out\Orbit-<version>-x64.msi.
 
   It builds a file. It does not sign, upload or publish anything. It prints
   the shipped executables, DLLs and .pyd files that are not signed (the
@@ -45,24 +46,52 @@ $Root = (Resolve-Path -LiteralPath (Join-Path $Here "..\..\..")).Path
 $Out = Join-Path $Here "out"
 $Stage = Join-Path $Out "stage"
 
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+  $CargoBin = Join-Path $HOME ".cargo\bin"
+  if (Test-Path -LiteralPath (Join-Path $CargoBin "cargo.exe")) {
+    $env:PATH = "$CargoBin;$env:PATH"
+  } else {
+    throw "cargo was not found on PATH or in $CargoBin; install the Rust toolchain first"
+  }
+}
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+  $DotnetBin = Join-Path $HOME ".dotnet"
+  if (Test-Path -LiteralPath (Join-Path $DotnetBin "dotnet.exe")) {
+    $env:DOTNET_ROOT = $DotnetBin
+    $env:DOTNET_ROOT_X64 = $DotnetBin
+    $env:PATH = "$DotnetBin;$env:PATH"
+  } else {
+    throw "dotnet was not found on PATH or in $DotnetBin; install the .NET 8 SDK first"
+  }
+}
+
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage "bin"), (Join-Path $Stage "brain") | Out-Null
 
-Write-Host "1/4 client (release)"
+Write-Host "1/5 client (release)"
 # No build-machine paths in the binary: panic locations name the checkout
 # and the cargo registry (which holds the user name); map both to neutral names.
 $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME ".cargo" }
 $PreviousRustFlags = $env:RUSTFLAGS
 try {
-  $env:RUSTFLAGS = "--remap-path-prefix=$Root=freefall --remap-path-prefix=$CargoHome=cargo"
-  cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p freefall-windows --bin freefall-windows
+  $env:RUSTFLAGS = "--remap-path-prefix=$Root=orbit --remap-path-prefix=$CargoHome=cargo"
+  cargo build --locked --release --manifest-path (Join-Path $Root "clients\Cargo.toml") -p orbit-windows --bin orbit-windows
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 } finally {
   $env:RUSTFLAGS = $PreviousRustFlags
 }
-Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\freefall-windows.exe") -Destination (Join-Path $Stage "bin")
+Copy-Item -LiteralPath (Join-Path $Root "clients\target\release\orbit-windows.exe") -Destination (Join-Path $Stage "bin")
 
-Write-Host "2/4 python.org embeddable Python $PythonVersion, checked and signed"
+Write-Host "2/5 voice check window (.NET 8, self-contained)"
+$VoiceUi = Join-Path $Root "clients\windows\voice-ui\OrbitVoiceTest.csproj"
+$OrbitIcon = Join-Path $Root "clients\windows\voice-ui\orbit.ico"
+$PathMap = "-p:PathMap=$Root=orbit"
+dotnet publish $VoiceUi --configuration Release --runtime win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:DebugType=None -p:DebugSymbols=false $PathMap -o (Join-Path $Stage "bin")
+if ($LASTEXITCODE -ne 0) { throw "voice check window publish failed" }
+
+Write-Host "3/5 python.org embeddable Python $PythonVersion, checked and signed"
 $PythonUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 $Archive = Join-Path $Out "python-embed.zip"
 Invoke-WebRequest -Uri $PythonUrl -OutFile $Archive -UseBasicParsing
@@ -97,10 +126,12 @@ $PsfThumbprints = @(
 # The file's own signature is "Microsoft Windows Software Compatibility
 # Publisher". Windows ships the same runtime DLLs, and on a Windows runner
 # Get-AuthenticodeSignature reported the system catalog's "Microsoft Windows"
-# signature for vcruntime140_1.dll instead. Either one is accepted.
+# signature instead. The 2026 catalog uses a newer Microsoft Windows
+# certificate. Either exact, valid signature is accepted.
 $MsSigners = @{
   "2650247AC56048BC7928663C02733D25898A1D6E" = "Microsoft Windows Software Compatibility Publisher"  # embedded
   "AD714D3C4B2B794A95441375C954130E9109EF4C" = "Microsoft Windows"  # Windows system catalog
+  "667BBA1E1F478221AA65DE4F75187A751B03A453" = "Microsoft Windows"  # 2026 Windows system catalog
 }
 $MsFiles = @("vcruntime140.dll", "vcruntime140_1.dll")
 $PeFilter = { $_.Extension -in @(".exe", ".dll", ".pyd") }
@@ -137,7 +168,7 @@ Set-Content -LiteralPath $Pth[0].FullName -Encoding ascii -Value @($StdlibZip, "
 $SitePackages = Join-Path $PyDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $SitePackages | Out-Null
 
-Write-Host "3/4 brain and its hash-locked dependencies (wheels only)"
+Write-Host "4/5 brain and its hash-locked dependencies (wheels only)"
 $Want = ($PythonVersion -split '\.')[0..1] -join '.'
 $HostMinor = (& $HostPython -c "import sys; print('%d.%d' % sys.version_info[:2])").Trim()
 if ($LASTEXITCODE -ne 0) { throw "cannot run the host Python '$HostPython'" }
@@ -180,7 +211,7 @@ Remove-Item -LiteralPath $BuildVenv -Recurse -Force
 # Strip this machine's paths, as the macOS DMG build does:
 # - direct_url.json records the checkout this was installed from (file:///...);
 # - console-script launchers (site-packages\bin) embed the build-time python.exe path
-#   (the brain runs as `python.exe -m freefall.cli`, pip as `python -m pip`);
+#   (the brain runs as `python.exe -m orbit.cli`, pip as `python -m pip`);
 # - byte-code is compiled once here with the stage folder stripped (-s) and a
 #   neutral prefix (-p), and unchecked-hash so it stays valid wherever it lands.
 #   -B and -f, as the macOS DMG build does: -I ignores PYTHONDONTWRITEBYTECODE,
@@ -222,18 +253,21 @@ foreach ($Scripts in @((Join-Path $SitePackages "bin"), (Join-Path $PyDir "Scrip
 Get-ChildItem -LiteralPath $PyDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 if ($LASTEXITCODE -ne 0) { throw "compileall failed" }
-& $Python -I -B -c "import freefall, sys; print('brain', freefall.__name__, sys.version)"
+& $Python -I -B -c "import orbit, sys; print('brain', orbit.__name__, sys.version)"
 if ($LASTEXITCODE -ne 0) { throw "the bundled brain does not import" }
+# The Start menu launcher's /voice path uses the optional microphone extra.
+& $Python -I -B -c "import sounddevice; print('microphone input ok')"
+if ($LASTEXITCODE -ne 0) { throw "the bundled microphone input does not import" }
 # What mcp needs of the pruned pywin32 (Job Objects for stdio child processes).
 & $Python -I -B -c "import pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities; print('pywin32 ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywin32 as pruned does not import" }
-# The launchers: freefall.cmd (the Start menu entry) starts the brain through
-# freefall-brain.cmd and asks for tasks; bin\freefall-brain.cmd runs that one
+# The launchers: orbit.cmd (the Start menu entry) starts the brain through
+# orbit-brain.cmd and asks for tasks; bin\orbit-brain.cmd runs that one
 # from PATH, which holds only bin\ (public #1105). cmd.exe runs them, so no
 # new program ships. Written with CRLF line ends: cmd can miss a `goto` label
 # in a file with LF only, whatever the checkout's line ends are.
 function Test-Ascii([string] $Text) { -not @($Text.ToCharArray() | Where-Object { [int] $_ -gt 127 }) }
-foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\freefall-brain.cmd")) {
+foreach ($Launcher in @("orbit.cmd", "orbit-brain.cmd", "bin\orbit-brain.cmd")) {
   $Text = [IO.File]::ReadAllText((Join-Path $Here $Launcher))
   if (-not (Test-Ascii $Text)) { throw "$Launcher must be ASCII" }
   [IO.File]::WriteAllText((Join-Path $Stage $Launcher), ($Text -replace "`r?`n", "`r`n"), [Text.Encoding]::ASCII)
@@ -258,9 +292,9 @@ $Body = $LicenseText.Replace('\', '\\').Replace('{', '\{').Replace('}', '\}') -r
 $Needles = @($Root, $Stage) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $CargoNeedles = @($CargoHome) | ForEach-Object { $_; $_.Replace('\', '/') } | Select-Object -Unique
 $Own = @(Get-ChildItem -LiteralPath (Join-Path $Stage "bin") -Recurse -File) +
-  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -eq "freefall" -or $_.Name -like "freefall-*.dist-info" } |
+  @(Get-ChildItem -LiteralPath $SitePackages -Directory | Where-Object { $_.Name -like "orbit-*.dist-info" } |
     Get-ChildItem -Recurse -File) +
-  @(Get-Item -LiteralPath (Join-Path $Stage "freefall-brain.cmd"))
+  @(Get-Item -LiteralPath (Join-Path $Stage "orbit-brain.cmd"))
 if ($Own.Count -lt 3) { throw "the files to check for the cargo home were not found" }
 $Hits = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Select-String -SimpleMatch -Pattern $Needles -List) +
   @($Own | Select-String -SimpleMatch -Pattern $CargoNeedles -List)
@@ -277,7 +311,7 @@ $Unsigned = @(Get-ChildItem -LiteralPath $Stage -Recurse -File | Where-Object $P
 Write-Host "not signed ($($Unsigned.Count)):"
 $Unsigned | ForEach-Object { Write-Host "  $($_.FullName.Substring($Stage.Length + 1))" }
 
-Write-Host "4/4 MSI (WiX $WixVersion)"
+Write-Host "5/5 MSI (WiX $WixVersion)"
 # Keep each pin in its own directory so changing -WixVersion or building
 # another release cannot silently reuse the previous wix.exe.
 $Tools = Join-Path $Out ("tools\wix-" + [Uri]::EscapeDataString($WixVersion))
@@ -286,7 +320,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $Tools "wix.exe"))) {
   if ($LASTEXITCODE -ne 0) { throw "cannot install WiX $WixVersion" }
 }
 $Wix = Join-Path $Tools "wix.exe"
-$Msi = Join-Path $Out "Freefall-$Version-x64.msi"
+$Msi = Join-Path $Out "Orbit-$Version-x64.msi"
 # The UI extension (license, progress and last pages), pinned to the WiX
 # version, in a cache under out\ (wix reads .wix\extensions in the current
 # folder) so no extension from this machine's global cache is used.
@@ -295,8 +329,9 @@ Push-Location -LiteralPath $Out
 try {
   & $Wix extension add $UiExt
   if ($LASTEXITCODE -ne 0) { throw "cannot add $UiExt" }
-  & $Wix build (Join-Path $Here "Freefall.wxs") -arch x64 -ext $UiExt `
-    -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" -o $Msi
+  & $Wix build (Join-Path $Here "Orbit.wxs") -arch x64 -ext $UiExt `
+    -d "Version=$Version" -d "StageDir=$Stage" -d "LicenseRtf=$LicenseRtf" `
+    -d "OrbitIcon=$OrbitIcon" -o $Msi
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
 } finally {
   Pop-Location

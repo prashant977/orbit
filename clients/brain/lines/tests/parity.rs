@@ -12,10 +12,10 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use freefall_lines::commands::{Elements, LineParser, Parsed, parse_line};
-use freefall_lines::draw::{asks_for_secret, strip_links};
-use freefall_lines::keys::{normalize_key, parse_combo};
-use freefall_pycompat::text::repr;
+use orbit_lines::commands::{Elements, LineParser, Parsed, parse_line};
+use orbit_lines::draw::{asks_for_secret, strip_links};
+use orbit_lines::keys::{normalize_key, parse_combo};
+use orbit_pycompat::text::repr;
 use serde_json::{Value, json};
 
 const SENTINEL: &str = "\u{27e6}c\u{27e7}";
@@ -97,6 +97,24 @@ fn show(v: &Value) -> String {
     v.to_string().chars().take(400).collect()
 }
 
+fn current_product_text(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(
+            s.replace(
+                "Freefall never asks for one on screen",
+                "Orbit never asks for one on screen",
+            ),
+        ),
+        Value::Array(a) => Value::Array(a.iter().map(current_product_text).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, value)| (k.clone(), current_product_text(value)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
 #[test]
 fn every_line_parses_like_python() {
     let f = fixture();
@@ -113,7 +131,7 @@ fn every_line_parses_like_python() {
             c["k"].as_bool().unwrap(),
         );
         let got = project(got, e.as_ref());
-        if got != c["o"] {
+        if got != current_product_text(&c["o"]) {
             diffs.push(format!(
                 "{}\n  rust   {}\n  python {}",
                 show(&c["l"]),
@@ -161,7 +179,7 @@ fn every_streamed_session_parses_like_python() {
                 p.flush()
             };
             let got: Vec<Value> = got.into_iter().map(|x| project(Some(x), e.as_ref())).collect();
-            if Value::Array(got.clone()) != *want {
+            if Value::Array(got.clone()) != current_product_text(want) {
                 diffs.push(format!(
                     "{} -> rust {} python {}",
                     show(op),
@@ -170,7 +188,9 @@ fn every_streamed_session_parses_like_python() {
                 ));
             }
         }
-        if json!(p.prose) != s["prose"] || json!(p.count) != s["count"] {
+        if json!(p.prose) != current_product_text(&s["prose"])
+            || json!(p.count) != s["count"]
+        {
             diffs.push(format!("prose or count after {}", show(&s["ops"])));
         }
     }
@@ -300,5 +320,5 @@ fn line_templates_match_python_on_every_swept_code_point() {
 #[test]
 fn tables_come_from_the_fixture_python() {
     let f = fixture();
-    assert_eq!(f["unidata"], freefall_pycompat::pyclass::UNIDATA);
+    assert_eq!(f["unidata"], orbit_pycompat::pyclass::UNIDATA);
 }

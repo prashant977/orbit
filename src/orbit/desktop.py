@@ -1,0 +1,1358 @@
+"""The engine behind the Windows desktop app (`orbit desktop`).
+
+One long-lived process: the speech model stays loaded, each request is heard,
+matched or planned, and run on this computer through the same safety gate,
+acting lock and Esc-twice stop as `orbit run --live`. The app
+(clients/windows/app) talks to it in JSON lines.
+
+stdin                                   stdout ("event")
+  {"cmd": "listen", "hold": bool}         loading, ready, idle
+  {"cmd": "finish"}  key let go           listening, processing, heard
+  {"cmd": "tap"}  let go at once: until a pause
+  {"cmd": "text", "text": "..."}          working, say, log
+  {"cmd": "confirm", "id": N, "yes": b}   confirm, confirm_closed
+  {"cmd": "handsfree", "on": bool}        handsfree, wake, level
+  {"cmd": "speaking", "on": bool}  the app is talking: do not listen to it
+  {"cmd": "speak", "id": N, "text", "voice"}  spoken: read out, or ok false. Meanwhile the wake word, "stop" or "wait" cut in
+  {"cmd": "hush"}  stop reading
+  {"cmd": "text"...} also answers: show{shape, x, y, x2, y2, label}, marks for the app to draw
+  {"cmd": "prefs", "effort", "instructions"}  sent once, right after the start
+  {"cmd": "account", "vendor"} | {"cmd": "sign_in", "vendor"}  account: a plan's state; signed_in: how it ended
+  {"cmd": "stop"} | {"cmd": "quit"}       result, error, change_voice, quit_app
+
+Closing stdin ends the process, so a crashed app never leaves it listening.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+from collections import deque
+from contextlib import aclosing
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from . import instant
+from .commands import GRID, MAX_TYPE_CHARS, Command, describe_command, grid_to_frame, grid_to_px, parse_line, quote
+
+NO_SPEECH_S = 8.0  # a tap on the talk key gives up after this much silence
+MAX_LISTEN_S = 30.0
+CONFIRM_S = 60.0
+CLAUDE_MAX_S = 600.0  # one request through Claude Code, Allow prompts included
+AFTER_CONFIRM_S = 0.7  # the hand leaving the Allow button is not a takeover
+# One stray mouse report (a bumped desk) is not a takeover; a moving hand sends
+# far more than this in the window.
+MOVE_EVENTS, MOVE_WINDOW_S = 4, 0.25
+TITLE_SEPARATOR = re.compile(r"\s[-–—]\s")
+
+# ------------------------------------------------------------------ phrases
+_P = {
+    r"(?:show|go to)(?: me)?(?: the)? desktop|minimi[sz]e (?:all|everything)(?: windows)?": ["press cmd+d"],
+    r"(?:switch|next) (?:windows?|apps?)|(?:go to |switch to )?(?:the )?(?:last|previous|other) (?:window|app)": [
+        "press alt+tab"
+    ],
+    r"close(?: (?:this|the|current|it))?(?: (?:window|app))?": ["press alt+f4"],
+    r"close (?:this |the |current )?tab": ["press ctrl+w"],
+    r"new window": ["press ctrl+n"],
+    r"copy(?: (?:that|this|it))?": ["press ctrl+c"],
+    r"cut(?: (?:that|this|it))?": ["press ctrl+x"],
+    r"paste(?: (?:that|this|it))?(?: here)?": ["press ctrl+v"],
+    r"select all|select everything": ["press ctrl+a"],
+    r"save(?: (?:this|it|the file))?": ["press ctrl+s"],
+    r"redo(?: (?:that|it))?": ["press ctrl+y"],
+    r"(?:turn (?:the )?)?volume up|turn (?:it|the volume) up|louder": ["press volumeup"] * 5,
+    r"(?:turn (?:the )?)?volume down|turn (?:it|the volume) down|quieter": ["press volumedown"] * 5,
+    r"(?:un)?mute(?: (?:the )?(?:volume|sound|computer))?": ["press mute"],
+    r"(?:take (?:a )?)?screen ?shot": ["press cmd+shift+s"],
+    r"(?:open )?(?:the )?start menu": ["press cmd"],
+    r"new line|next line": ["press return"],
+}
+_PHRASES = [(re.compile(rx, re.I), lines) for rx, lines in _P.items()]
+_WINDOW = re.compile(r"(minimi[sz]e|maximi[sz]e|restore)(?: (?:this|the|it|current))?(?: window| app)?", re.I)
+_OPEN = re.compile(r"(?:launch|start|run|switch to|go to|bring up)\s+(.+)", re.I)
+_YOUTUBE = "https://www.youtube.com/results?search_query="
+_GOOGLE = "https://www.google.com/search?q="
+_SEARCH = [
+    (re.compile(r"(?:search )?(?:on )?youtube (?:for )?(.+)", re.I), _YOUTUBE),
+    (re.compile(r"(?:search|play|find) (?:for )?(.+) on youtube", re.I), _YOUTUBE),
+    (re.compile(r"(?:google|search (?:(?:on )?google|the (?:web|internet)|online)(?: for)?) (.+)", re.I), _GOOGLE),
+    (re.compile(r"search (?:for )?(.+) (?:on google|on the (?:web|internet)|online)", re.I), _GOOGLE),
+]
+_DICTATE = re.compile(r"(?:dictate|write down)\s+(.+)", re.I)
+_TYPE = re.compile(r"type\s+(.+)", re.I)
+_STOP = re.compile(r"(?:stop|cancel|never ?mind|abort)(?: (?:that|it|everything))?", re.I)
+# The wake word, with the ways Whisper spells it when it mishears.
+_ORBIT = r"orbits?|or bit|orbet|orbid|orbeat|ऑर्बिट|अर्बिट|अर्बित"
+_CALL = r"hey|hi|hello|ok|okay|listen|yo"  # said around it: "hey Orbit", "Orbit, listen"
+ANYTHING = "*"  # wake setting: every sentence is a request
+WAKE_WAIT_S = 8.0  # after the wake word alone, how long the request may take to start
+FOLLOW_S = 90.0  # after a request, how long the next one needs no wake word
+# Ends the conversation: back to waiting for the wake word.
+_BYE = re.compile(
+    r"(?:ok(?:ay)? )?(?:(?:no )?thank(?:s| you)(?: (?:so|very) much)?|(?:good)?bye(?: bye)?|that(?:'s| is|s) (?:all|it)|"
+    r"i'?m done)",
+    re.I,
+)
+# Quiet and idle until the wake word. Only as the whole sentence: "wait for the
+# download, then open it" is a request.
+_REST = re.compile(
+    r"(?:ok(?:ay)? |no )?(?:please )?(?:(?:just )?(?:wait|hold on|hang on)(?: (?:a|one) (?:minute|moment|second|sec|bit))?|"
+    r"(?:just )?(?:a|one|give me a) (?:minute|moment|second|sec)|"
+    r"(?:(?:you can |now )?(?:take (?:a |some )?)?rest|relax|go (?:to )?(?:sleep|rest|idle|ideal)|sleep|stay idle|idle)|"
+    r"(?:be |keep |stay )?(?:quiet|silent)|shut up|stop (?:listening|talking)|रुको|रुकिए|चुप)(?: (?:now|please|for now|for a (?:while|bit|minute)))*",
+    re.I,
+)
+_PAUSE = re.compile(r"(?:please )?pause(?: (?:it|that|there|now|please|for (?:a|one) (?:minute|moment|second)))*", re.I)
+_GO_ON = re.compile(r"(?:please )?(?:continue|go on|carry on|keep going|resume)(?: (?:now|please|it|that|the task))*", re.I)
+# What Whisper makes of a cough or a hum.
+_NOISE = {"you", "hmm", "hm", "mm", "um", "uh", "ah", "oh", "so", "the"}
+
+
+# "Change your voice", "use a different voice": the app has the voices.
+_VOICE = re.compile(
+    r"(?:(?:can|could) you )?(?:please )?(?:(?:change|switch) (?:your |the )?voice|(?:use|try) (?:a(?:nother)?|the) "
+    r"(?:(?:different|other|next) )?voice)(?: please)?",
+    re.I,
+)
+
+
+_FORGET = re.compile(
+    r"(?:please )?(?:forget (?:everything|all that|what (?:i|we) said|our conversation)|(?:reset|clear) your memory|"
+    r"(?:start|let's start) (?:over|fresh|a new conversation))(?: please)?",
+    re.I,
+)
+_QUIT = re.compile(
+    r"(?:please )?(?:(?:turn|switch|shut) (?:off yourself|yourself (?:off|down)|down yourself)|"
+    r"(?:quit|exit|close|shut down|turn off) (?:orbit|yourself))(?: please)?",
+    re.I,
+)
+
+
+def stuck(text: str) -> bool:
+    """Whisper looping on noise: the same few words over and over."""
+    words = re.findall(r"\w+", text.lower())
+    return len(words) >= 12 and len(set(words)) <= len(words) / 5
+
+
+def _unmarked(reply: str) -> str:
+    """A model's reply without the mark that it need not be read aloud."""
+    from .claude_code import QUIET
+
+    return reply.replace(QUIET, "").strip()
+
+
+def strip_wake(text: str, wake: str = "") -> tuple[str, bool]:
+    """The request without the wake word, and whether the word was there.
+    `wake`: the user's own word or phrase, or "" for Orbit."""
+    own = r"[\W_]+".join(re.escape(w) for w in re.findall(r"\w+", wake))
+    name = own or _ORBIT
+    m = re.match(rf"\W*(?:(?:{_CALL})\W+)*(?:{name})(?!\w)(?:\W+(?:{_CALL})(?!\w))*[\s,.:!?]*", text, re.I)
+    return (text[m.end() :].strip(), True) if m else (text.strip(), False)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a phrase does without a model."""
+
+    kind: str  # lines | intent | window | stop
+    lines: tuple[str, ...] = ()
+    intent: instant.Intent | None = None
+    window: str = ""  # minimize | maximize | restore
+
+
+def quick_plan(text: str, *, app: str | None = None, last_scroll=None, now=None, has_model: bool = True) -> Plan | None:
+    """The built-in command `text` asks for, or None (it needs the model)."""
+    request = instant._POLITE.sub("", text.strip())
+    s = re.sub(r"[\s,]+please$", "", request.strip(" .!?"), flags=re.I).strip()
+    if not s or "\n" in s:
+        return None
+    if _STOP.fullmatch(s):
+        return Plan("stop")
+    # Dictated words are typed exactly as said, whatever they mention.
+    m = _DICTATE.fullmatch(request) or (None if has_model else _TYPE.fullmatch(request))
+    if m and len(m[1]) <= MAX_TYPE_CHARS and m[1].isprintable():
+        return Plan("lines", ("type " + quote(m[1].strip('"“”')),))
+    for rx, lines in _PHRASES:
+        if rx.fullmatch(s):
+            return Plan("lines", tuple(lines))
+    if m := _WINDOW.fullmatch(s):
+        return Plan("window", window=re.sub("mise$", "mize", m[1].lower()))
+    for rx, url in _SEARCH:
+        if m := rx.fullmatch(s):
+            return Plan("lines", ("open " + quote(url + quote_plus(m[1])),))
+    intent = instant.match(text, last_scroll=last_scroll, now=now, platform="windows", app=app)
+    if intent is None and (m := _OPEN.fullmatch(s)):
+        intent = instant.match("open " + m[1], platform="windows", app=app)
+    return Plan("intent", intent=intent) if intent else None
+
+
+def window_op(op: str) -> str:
+    from .act import open_win as w
+
+    hwnd = w.foreground()
+    if not hwnd:
+        raise RuntimeError("no window is in front")
+    show = {"minimize": w.SW_MINIMIZE, "maximize": w.SW_MAXIMIZE, "restore": w.SW_RESTORE}[op]
+    w._user32().ShowWindow(hwnd, show)
+    return op.capitalize() + "d the window"
+
+
+# Providers that run with Orbit's full set of tools (desk_tools).
+_ASKS_NOW = re.compile(
+    r"(?:(?:please )?(?:tell me|can you tell me) )?(?:what(?:'s| is) (?:the )?(?:(?P<time>time)|today's (?P<date>date)|(?P<date2>date))"
+    r"(?: is it)?|what (?:(?P<time2>time)|(?P<day>day|date)) is it|(?:how much|what(?:'s| is) (?:my|the)) (?P<battery>battery)"
+    r"(?: level| percentage)?(?: do i have| is)?(?: left)?)(?: (?:now|right now|today|please))*",
+    re.I,
+)
+
+
+def instant_answer(text: str) -> str:
+    """The time, the date or the battery, without a model; "" for the rest."""
+    m = _ASKS_NOW.fullmatch(text.strip(" .!?").replace("’", "'"))
+    if not m:
+        return ""
+    now = time.localtime()
+    if m["time"] or m["time2"]:
+        return f"It's {time.strftime('%I:%M %p', now).lstrip('0')}."
+    if not m["battery"]:
+        return f"It's {time.strftime('%A', now)}, {now.tm_mday} {time.strftime('%B %Y', now)}."
+    import ctypes
+
+    power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: plugged in, flags, percent
+    if sys.platform != "win32" or not ctypes.windll.kernel32.GetSystemPowerStatus(power) or power[2] > 100:
+        return ""
+    return f"You have {power[2]} percent{', and it is plugged in' if power[0] == 1 else ' left'}."
+
+
+_AGENTS = {"claude-code", "chatgpt", "gemini", "deepseek", "openrouter"}
+_WINGET = {"claude-code": "Anthropic.ClaudeCode", "chatgpt": "OpenAI.Codex"}
+
+
+async def _install_program(vendor: str) -> None:
+    """With Windows' own installer, in a window the user can follow."""
+    winget = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/winget.exe"
+    window = subprocess.Popen(
+        [str(winget), "install", "--exact", "--id", _WINGET[vendor], "--source", "winget"],
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+    )
+    while window.poll() is None:
+        await asyncio.sleep(0.3)
+
+
+class OpenFailed(RuntimeError):
+    """`open` found nothing by that name: the model may know what was meant."""
+
+
+def take_stdin():
+    """The command pipe, with the process's stdin pointed at NUL instead.
+
+    While a thread waits in a read of a pipe, Windows blocks every other call
+    on it, and DLLs (numpy, ONNX Runtime) look at stdin as they load: the
+    speech model never finished loading."""
+    pipe = os.fdopen(os.dup(0), encoding="utf-8")
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)
+    os.close(nul)
+    return pipe
+
+
+# ------------------------------------------------------------------- engine
+class Engine:
+    def __init__(self, cfg, *, live: bool, wake: str = "", emit=None):
+        self.cfg, self.live, self.wake = cfg, live, wake
+        self._level_at = 0.0
+        self.emit = emit or self._print_event
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.stt = None
+        self.job: asyncio.Task | None = None  # the request being heard or run
+        self.hands: asyncio.Task | None = None
+        self.hands_wanted = False
+        self.awake_until = 0.0  # until then a request needs no wake word
+        self._speaking = False  # the app is reading a reply aloud
+        self.tts = None  # audio.tts.NaturalVoice, when it is installed
+        self.prefs: dict = {}
+        self.desk: _Desk | None = None  # Claude's running request
+        self._echo = None  # audio.echo.Echo, once there is a natural voice
+        self._reading = ""  # what is being read out
+        self.resting = False  # "wait" or "rest": idle until the wake word
+        self._doing = self.paused = ""  # the running request; the one "wait" put aside
+        self._talked = False  # the last request was spoken: keep the conversation open
+        self.memory = None  # memory.Memory, from run() on
+        self.full = False  # full access: the user chose in Settings not to be asked
+        self._said: deque[str] = deque(maxlen=6)  # the user's own last words
+        self.pc = None  # (pc.Files, pc.System), made when first needed
+        self.setup = ""  # what the chosen AI still needs: sign_in, install or key
+        self._signing_in: asyncio.Task | None = None
+        self._hush = threading.Event()  # stops what is being read out
+        self._requested = False  # this job got as far as a request
+        self.finish = asyncio.Event()
+        self.hold = False  # the talk key is down: pauses do not end the request
+        self.brain = None
+        self.killswitch = None
+        self.monitor = None
+        self.opener = None
+        self.last_scroll = None
+        self._confirm: tuple[int, asyncio.Future] | None = None
+        self._confirm_n = 0
+        self._confirmed_at = float("-inf")
+        self._quick = False  # a built-in command is running, not a model's plan
+        self.claude = None  # the desk_tools.Agent in use: Claude Code, Codex or an API key
+        self._moved_only = True  # since the last act, the user only moved the mouse
+        self._moves: deque[float] = deque(maxlen=MOVE_EVENTS)
+
+    @staticmethod
+    def _print_event(event: str, **fields) -> None:
+        # ASCII JSON: the pipe's code page cannot garble it.
+        print(json.dumps({"event": event, **fields}, ensure_ascii=True, default=str), flush=True)
+
+    # ------------------------------------------------------------- lifetime
+    async def run(self) -> int:
+        from .act.interrupt import UserInputMonitor
+        from .act.open_win import WindowsOpener
+        from .providers._http import aclose_all
+        from .safety import KillSwitch
+
+        from .memory import Memory
+
+        self.loop = asyncio.get_running_loop()
+        self.memory = Memory(self.cfg.data_dir)
+        self.opener = WindowsOpener()
+        self.opener.preload()
+        self.killswitch = KillSwitch()
+        self.monitor = UserInputMonitor(self.killswitch, on_user_input=self._on_user_input, on_kill=self._on_kill)
+        self.monitor.start()
+        if self.monitor.error and self.live:
+            # Without the hooks Esc twice would not stop it: plan only.
+            self.live = False
+            self.emit("error", message=f"{self.monitor.error}. Orbit will only show what it would do.")
+        commands: asyncio.Queue[dict | None] = asyncio.Queue()
+        threading.Thread(target=self._read_commands, args=(take_stdin(), commands), name="commands", daemon=True).start()
+        warm = asyncio.create_task(self._warm())
+        try:
+            while (cmd := await commands.get()) is not None:
+                try:
+                    if await self.handle(cmd) is False:
+                        break
+                except Exception as exc:
+                    self.emit("error", message=str(exc) or type(exc).__name__)
+        finally:
+            self.hands_wanted = False
+            self._hush.set()
+            self.killswitch.trigger("Orbit closed")
+            for task in (warm, self.hands, self.job, self._signing_in):
+                await self._cancel(task)
+            self.monitor.stop()
+            if self.claude is not None:
+                await self.claude.close()
+            await aclose_all()
+        return 0
+
+    def _read_commands(self, pipe, commands: asyncio.Queue) -> None:
+        for line in pipe:
+            try:
+                cmd = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(cmd, dict):
+                self.loop.call_soon_threadsafe(commands.put_nowait, cmd)
+        self.loop.call_soon_threadsafe(commands.put_nowait, None)
+
+    async def _warm(self) -> None:
+        from .audio import local_speech, make_stt
+        from .audio.stt import missing_key, voice_stays_local
+
+        spec = self.cfg.stt
+        self.emit("loading", stt=spec)
+        try:
+            if local_speech.is_local(spec) and (why := local_speech.problem(spec)):
+                raise RuntimeError(why)
+            stt = make_stt(spec, self.cfg)
+            if missing_key(stt):
+                raise RuntimeError(f"no key for speech-to-text {stt.name}; pick the on-device model in Settings")
+            if isinstance(stt, local_speech.LocalTranscription):
+                await stt.warm()
+            self.stt = stt
+        except Exception as exc:
+            self.emit("error", message=f"Voice is off: {exc}")
+        await asyncio.gather(self._start_agent(), self._start_tts())
+        self.emit(
+            "ready",
+            voice=self.stt is not None,
+            local=voice_stays_local(self.cfg),
+            live=self.live,
+            voices=self._voices(),
+            setup=self.setup,
+            provider=self.cfg.provider,
+            model=self.cfg.provider if self.has_model() else "",
+        )
+
+    @staticmethod
+    def _plan_program(vendor: str):
+        """The module that signs in to a plan, or None for a service with a key."""
+        from . import claude_code, codex_agent
+
+        return {claude_code.VENDOR: claude_code, codex_agent.VENDOR: codex_agent}.get(vendor)
+
+    def _voices(self) -> list[str]:
+        from .audio.tts import VOICES
+
+        return list(VOICES) if self.tts is not None else []
+
+    async def _start_tts(self) -> None:
+        from .audio import tts
+
+        try:
+            if tts.installed():
+                self.tts = await asyncio.to_thread(tts.NaturalVoice)
+        except Exception as exc:
+            self.emit("error", message=f"The natural voice did not start, so Windows' voice is used: {exc}")
+
+    async def _account(self, vendor: str) -> None:
+        program = self._plan_program(vendor)
+        if program is None:
+            return
+        exe = program.find_program()
+        plan = await asyncio.to_thread(program.plan, exe) if exe else None
+        self.emit("account", vendor=vendor, installed=exe is not None, plan=plan or "")
+
+    async def _sign_in(self, vendor: str) -> None:
+        """The plan's own sign-in; installs its program first when it is missing."""
+        program = self._plan_program(vendor)
+        if program is None:
+            return
+        ok, why = False, ""
+        try:
+            if program.find_program() is None:
+                await _install_program(vendor)
+            if exe := program.find_program():
+                ok = await program.sign_in(exe)
+            else:
+                why = "It was not installed, so there is nothing to sign in with yet."
+        except OSError as exc:
+            why = f"The sign-in did not start: {exc}"
+        self.emit("signed_in", vendor=vendor, ok=ok, message=why or ("" if ok else "The sign-in was not finished."))
+
+    async def _speak(self, cmd: dict) -> None:
+        self._hush.set()  # one voice at a time
+        self._hush = hush = threading.Event()
+        ok = self.tts is not None
+        text = str(cmd.get("text") or "")
+        if ok:
+            from .audio.echo import Echo
+
+            self._echo = self._echo or Echo()
+            self._echo.begin()
+            self._reading = text
+            if self._speaking and (self.hands_wanted or self._talked) and self._voice_is_local():
+                await self._cancel(self.hands)
+                self.hands = asyncio.create_task(self._handsfree())
+        try:
+            if ok:
+                aloud = self.memory.spoken(text) if self.memory is not None else text
+                await asyncio.to_thread(self.tts.say, aloud, str(cmd.get("voice") or ""), hush, self._echo)
+        except Exception as exc:
+            ok = False
+            self.emit("log", text=f"natural voice: {exc}")
+        self.emit("spoken", id=cmd.get("id"), ok=ok)
+
+    async def _start_agent(self) -> None:
+        from . import claude_code, codex_agent, key_agent
+        from .config import split_spec
+
+        vendor, model = split_spec(self.cfg.provider)
+        if vendor not in _AGENTS:
+            return
+        effort = str(self.prefs.get("effort") or "low")
+        mine = str(self.prefs.get("instructions") or "")
+        agent = None
+        try:
+            if program := self._plan_program(vendor):
+                exe = program.find_program()
+                if exe is None:
+                    self.setup = "install"
+                    raise RuntimeError(program.INSTALL_HINT)
+                if await asyncio.to_thread(program.plan, exe) is None:
+                    self.setup = "sign_in"
+                    raise RuntimeError(program.SIGN_IN_HINT)
+                if program is claude_code:
+                    agent = claude_code.ClaudeCode(exe, model, effort, mine, self.full)
+                else:
+                    agent = codex_agent.CodexAgent(exe, model, effort, claude_code.system_prompt(mine, self.full))
+            else:
+                key = self.cfg.api_key(vendor)
+                if not key:
+                    self.setup = "key"
+                    raise RuntimeError(f"{key_agent.SERVICES[vendor][0]} needs your key. Paste it in Settings.")
+                agent = key_agent.KeyAgent(vendor, model, key, effort, claude_code.system_prompt(mine, self.full))
+            agent.memory = self.memory
+            await agent.start()
+            self.claude = agent
+        except Exception as exc:
+            if agent is not None:
+                await agent.close()
+            self.emit("error", message=f"{exc} Built-in commands still work.")
+
+    def has_model(self) -> bool:
+        if self.cfg.provider.split(":")[0] in _AGENTS:
+            return self.claude is not None
+        from .cli import _vendor_has_key
+
+        # A scripted demo model does not look at the screen.
+        return not self.cfg.provider.startswith("fake:") and _vendor_has_key(self.cfg, self.cfg.provider)
+
+    @staticmethod
+    async def _cancel(task: asyncio.Task | None) -> None:
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    # ------------------------------------------------------------- commands
+    async def handle(self, cmd: dict) -> bool | None:
+        kind = cmd.get("cmd")
+        if kind == "quit":
+            return False
+        if kind == "stop":
+            await self.stop("Stopped")
+        elif kind == "finish":
+            self.finish.set()
+        elif kind == "tap":
+            self.hold = False
+        elif kind == "confirm":
+            if self._confirm and self._confirm[0] == cmd.get("id") and not self._confirm[1].done():
+                self._confirm[1].set_result(cmd.get("yes") is True)
+        elif kind == "handsfree":
+            await self._set_handsfree(cmd.get("on") is True)
+        elif kind == "prefs":
+            self.prefs = cmd
+            self.full = self.live and cmd.get("full") is True
+        elif kind == "account":
+            await self._account(str(cmd.get("vendor") or ""))
+        elif kind == "sign_in":
+            if self._signing_in is None or self._signing_in.done():
+                self._signing_in = asyncio.create_task(self._sign_in(str(cmd.get("vendor") or "")))
+        elif kind == "speak":
+            self._speech = asyncio.create_task(self._speak(cmd))
+        elif kind == "hush":
+            self._hush.set()
+        elif kind == "speaking":
+            self._speaking = cmd.get("on") is True
+            if self._speaking:
+                await self._cancel(self.hands)
+            elif not self.busy():
+                self._hear(follow=self.awake_until > 0 and not self.resting)
+            elif self.desk is not None:
+                self._overhear()
+        elif kind == "text" and self.desk is not None and (more := str(cmd.get("text") or "").strip()):
+            self._tell(more)
+        elif kind in ("listen", "text") and self.busy():
+            self.emit("error", message="Still working on the last request. Press Esc twice to stop it.")
+        elif kind == "listen":
+            if self.stt is None:
+                self.emit("error", message="Voice is not ready. You can type a request meanwhile.")
+                self.emit("idle")
+                return None
+            await self._cancel(self.hands)
+            self.finish = asyncio.Event()
+            self.hold = cmd.get("hold") is True
+            self._talked, self.resting = True, False
+            self._start(self._listen_once())
+        elif kind == "text" and (text := str(cmd.get("text") or "").strip()):
+            await self._cancel(self.hands)
+            self._talked = self.resting = False
+            self._start(self.request(self._request_in(text)))
+        return None
+
+    def busy(self) -> bool:
+        return self.job is not None and not self.job.done()
+
+    def _start(self, work) -> None:
+        self.job = asyncio.create_task(self._guard(work))
+
+    async def stop(self, why: str) -> None:
+        if self.busy():
+            self.killswitch.trigger(why)
+            await self._cancel(self.job)
+
+    async def _guard(self, work) -> None:
+        """One request: report how it ended, then go back to idle."""
+        self._requested = False
+        try:
+            await work
+        except asyncio.CancelledError:
+            self.emit("result", status="stopped", text=self.killswitch.reason or "Stopped")
+        except Exception as exc:
+            self.emit("result", status="error", text=str(exc) or type(exc).__name__)
+        finally:
+            self.emit("idle")
+            self._hear(follow=self._requested and not self.resting)
+
+    def _hear(self, *, follow: bool) -> None:
+        """Open the hands-free microphone. `follow`: the conversation goes on,
+        so the next request needs no wake word. After a press of the talk key
+        it opens for that long even when listening all the time is off."""
+        if self.hands is not None and self.hands is not asyncio.current_task():
+            self.hands.cancel()
+        if not self.hands_wanted and not (follow and self._talked and self._voice_is_local()):
+            return
+        self.awake_until = time.monotonic() + FOLLOW_S if follow else 0.0
+        if self._speaking:
+            return  # opens when the reply has been read out
+        self.hands = asyncio.create_task(self._handsfree())
+        if follow and self.wake != ANYTHING:
+            self.emit("wake", follow=True)
+
+    def _overhear(self) -> None:
+        """Keep listening while Claude works: "stop" ends it, and a sentence
+        with the wake word changes the request. Without the word it would be
+        the video Orbit has just started, as often as the user."""
+        if not (self.hands_wanted or self._talked) or not self._voice_is_local():
+            return
+        if self.hands is not None:
+            self.hands.cancel()
+        self.awake_until = 0.0
+        self.hands = asyncio.create_task(self._handsfree())
+
+    def _rest(self) -> None:
+        self.resting, self.awake_until = True, 0.0
+        self.emit("rest", paused=bool(self.paused))
+
+    async def _pause(self) -> None:
+        """Put the running request aside for "continue"."""
+        self.paused, self.resting = self._doing, True
+        await self.stop("Paused")
+        self._rest()
+
+    def _cut_in(self) -> None:
+        """Stop reading aloud: the user has something to say."""
+        self._speaking = False
+        self._hush.set()
+
+    def _own_words(self, text: str) -> bool:
+        """What is left of Orbit's own voice, not the user."""
+        def words(s: str) -> str:
+            return f" {' '.join(re.findall(r'[^\W_]+', s.lower()))} "
+
+        return words(text) in words(self._reading)
+
+    def _tell(self, text: str) -> None:
+        """The user changed or added to the running request."""
+        self.desk.added.append(text)
+        self._said.append(text)
+        self._doing += f" Then I added: {text}"
+        self.emit("heard", text=text)
+
+    def _voice_is_local(self) -> bool:
+        from .audio.stt import voice_stays_local
+
+        return self.stt is not None and voice_stays_local(self.cfg)
+
+    # ---------------------------------------------------------------- voice
+    async def _listen_once(self) -> None:
+        pcm, rate = await self._capture()
+        if not pcm:
+            self.emit("result", status="silence", text="I did not hear anything. Check the microphone and try again.")
+            return
+        self.emit("processing")
+        text = await self._transcribe(pcm, rate)
+        if not text:
+            self.emit("result", status="silence", text="I could not make out any words.")
+            return
+        self.emit("heard", text=text)
+        await self.request(self._request_in(text))
+
+    def _request_in(self, text: str) -> str:
+        """`text` without a wake word in front: it is not needed here."""
+        wake = "" if self.wake == ANYTHING else self.wake
+        return strip_wake(text, wake)[0] or text
+
+    def _level(self, pcm: bytes) -> None:
+        """How loud the microphone is, 0 to 1, for the orb."""
+        import numpy as np
+
+        now = time.monotonic()
+        if now - self._level_at < 0.08 or not pcm:
+            return
+        self._level_at = now
+        rms = float(np.sqrt(np.mean(np.frombuffer(pcm, "<i2").astype("f4") ** 2))) / 32768
+        self.emit("level", v=round(min(1.0, rms * 8), 2))
+
+    async def _transcribe(self, pcm: bytes, rate: int, ready: str | None = None) -> str:
+        """`ready`: the transcript, when it was made early (audio/early.py)."""
+        from .audio.utterance import clean_transcript
+
+        text = clean_transcript(ready or await self.stt.transcribe(pcm, rate))
+        if self.memory is not None:
+            text = self.memory.understood(text)
+        return "" if stuck(text) else text
+
+    async def _capture(self) -> tuple[bytes, int]:
+        """One utterance: until the key is let go (`self.hold`), else until a pause."""
+        from .audio import EnergyVAD, mic_chunks
+
+        vad, heard, buf, rate = None, False, bytearray(), 16000
+        start = time.monotonic()
+        async with aclosing(mic_chunks()) as chunks:
+            async for pcm, rate in chunks:
+                if vad is None:
+                    vad = EnergyVAD(rate=rate)
+                    self.emit("listening")
+                buf += pcm
+                self._level(pcm)
+                kinds = {ev.kind for ev in vad.feed(pcm, emit_speech=False)}
+                heard = heard or "start" in kinds
+                waited = time.monotonic() - start
+                if self.finish.is_set() or waited > MAX_LISTEN_S or (not self.hold and "end" in kinds):
+                    break
+                if not self.hold and not heard and waited > NO_SPEECH_S:
+                    break
+        return (bytes(buf) if heard else b""), rate
+
+    async def _set_handsfree(self, on: bool) -> None:
+        if on and not self._voice_is_local():
+            on = False
+            self.emit("error", message="Hands-free needs the on-device speech model, so the room is never sent out.")
+        self.hands_wanted, self._talked = on, False
+        await self._cancel(self.hands)
+        if not self.busy():
+            self._hear(follow=False)
+        self.emit("handsfree", on=on)
+
+    async def _handsfree(self) -> None:
+        """Hear the room; a sentence that starts with the wake word is a request.
+        The word alone makes the next sentence one, and so does a request that
+        just ended (`awake_until`). While a reply is read out, its sound is taken
+        out again, and only the wake word and "stop" or "wait" count."""
+        from .audio import EnergyVAD, mic_chunks
+        from .audio.early import EarlyTranscriber
+
+        vad, talking, n = None, False, 0
+        early = None  # transcribes in the pause that ends a sentence, so that pause costs nothing
+        echo = self._echo if self._speaking else None  # a new task takes over when the reading ends
+        if echo:
+            echo.listen()
+        try:
+            async with aclosing(mic_chunks()) as chunks:
+                async for pcm, rate in chunks:
+                    vad = vad or EnergyVAD(rate=rate)
+                    masked, n = False, n + 1
+                    if echo:
+                        vad.margin_db = 9.0  # what is left of the voice counts as noise and raises the bar
+                        pcm, masked = echo.heard(pcm)
+                        if n % 16 == 0 and not talking:
+                            await asyncio.to_thread(echo.learn)
+                    else:
+                        self._level(pcm)
+                    if not echo and self.awake_until and not talking and time.monotonic() > self.awake_until:
+                        self.awake_until = 0.0
+                        self.emit("idle")
+                        if not self.hands_wanted:
+                            return
+                    events = vad.feed(pcm, emit_speech=False, masked=masked and not talking)
+                    if early is not None:
+                        done = next((ev.pcm for ev in events if ev.kind == "end"), None)
+                        early.feed(pcm, vad.utterance if done is None else done)
+                    for ev in events:
+                        talking = ev.kind != "end"
+                        if ev.kind == "start" and not echo:
+                            early = EarlyTranscriber(self.stt, rate, noise_db=vad.noise_db)
+                        if echo:
+                            echo.duck = True  # until it is clear what was said
+                        if talking:
+                            continue
+                        ready = await early.take() if early is not None else None
+                        early = None
+                        text = await self._transcribe(ev.pcm, rate, ready)
+                        if echo:
+                            echo.duck = False
+                        if echo and self._own_words(text):
+                            continue
+                        wake = "" if self.wake == ANYTHING and (self.resting or echo) else self.wake
+                        if wake == ANYTHING:
+                            # One word is as often a cough or the TV as a request.
+                            request = self._request_in(text)
+                            woke = len(text.split()) > 1 or quick_plan(request) is not None
+                        else:
+                            request, woke = strip_wake(text, wake)
+                            heard = request.strip(" .,!?…").lower()
+                            woke = woke or bool(not echo and self.awake_until and heard and heard not in _NOISE)
+                        said = re.sub(r"[,.!?…]+", "", request).strip()
+                        rest = _REST.fullmatch(said)
+                        if echo and (woke or rest or _STOP.fullmatch(said)):
+                            self._cut_in()
+                            if not woke and not rest and not self.busy():  # "stop": and what now?
+                                self.awake_until = time.monotonic() + FOLLOW_S
+                                return
+                        if self.busy():
+                            if _STOP.fullmatch(said):
+                                self._stopping = asyncio.create_task(self.stop("You said stop"))
+                                return
+                            if rest or _PAUSE.fullmatch(said):
+                                self._stopping = asyncio.create_task(self._pause())
+                                return
+                            if woke and said and self.desk is not None and not _BYE.fullmatch(said):
+                                self._tell(request)
+                            continue
+                        if rest and (woke or echo):
+                            self._rest()
+                            if echo or not self.hands_wanted:
+                                return
+                            continue
+                        if woke:
+                            self.resting = False
+                        if woke and (_BYE.fullmatch(said) or _STOP.fullmatch(said)):
+                            if self.awake_until:
+                                self.awake_until = 0.0
+                                self.emit("idle")
+                            if not self.hands_wanted:
+                                return
+                            continue
+                        if woke and not request:
+                            self.awake_until = time.monotonic() + WAKE_WAIT_S
+                            self.emit("wake", follow=False)
+                            if echo:
+                                return
+                            continue
+                        if woke and request and not self.busy():
+                            self.emit("heard", text=request)
+                            self._start(self.request(request))
+                            return
+        except Exception as exc:
+            self.hands_wanted = False
+            self.emit("handsfree", on=False)
+            self.emit("error", message=f"Hands-free stopped: {exc}")
+        finally:
+            if early is not None:
+                early.cancel()
+
+    # ------------------------------------------------------------ user input
+    def _on_user_input(self, kind: str, keycode: int | None = None, at: float | None = None) -> None:
+        """On the monitor's thread: the user's own mouse and keys pause the agent."""
+        now = time.monotonic() if at is None else at
+        if self._confirm is not None or now - self._confirmed_at < AFTER_CONFIRM_S:
+            return  # reaching for Allow or Deny; _ask checks the window in front
+        if kind == "mouse_move":
+            if self._quick:
+                return  # people talk with a hand on the mouse; a click or key still stops it
+            self._moves.append(now)
+            if len(self._moves) < MOVE_EVENTS or now - self._moves[0] > MOVE_WINDOW_S:
+                return
+        if kind != "mouse_move":
+            self._moved_only = False
+        brain = self.brain
+        if brain is not None:
+            self.loop.call_soon_threadsafe(brain.interrupt, f"user {kind}", keycode, now)
+
+    def _on_kill(self) -> None:
+        self.loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.stop("Esc pressed twice")))
+
+    async def _ask(self, cmd: Command, verdict) -> bool:
+        return await self.ask_user(describe_command(cmd), verdict.reason)
+
+    async def ask_user(self, action: str, reason: str) -> bool:
+        """Show Allow / Deny in the app. No answer is a no. With full access
+        the answer is yes; what the gate refuses outright never gets here."""
+        if self.full:
+            self.emit("log", text=f"Full access, not asked: {action}")
+            return True
+        from .act.open_win import activate, foreground, window_title
+
+        front = foreground()
+        self._confirm_n += 1
+        n, answer = self._confirm_n, self.loop.create_future()
+        self._confirm = (n, answer)
+        self.emit(
+            "confirm",
+            id=n,
+            action=action,
+            reason=reason,
+            window=window_title(front) if front else "",
+        )
+        try:
+            async with asyncio.timeout(CONFIRM_S):
+                ok = await answer
+        except TimeoutError:
+            ok = False
+        finally:
+            self._confirmed_at = time.monotonic()
+            self._confirm = None
+            self.emit("confirm_closed", id=n)
+        # Keys go to the window in front: it must be the one shown in the prompt.
+        if ok and front and foreground() != front and not await asyncio.to_thread(activate, front):
+            self.emit("log", text="Not sent: another window came to the front.")
+            return False
+        return ok
+
+    # --------------------------------------------------------------- request
+    async def request(self, text: str) -> None:
+        from .act.open_win import foreground, window_title
+
+        self._requested = True
+        self._said.append(text)
+        said = re.sub(r"[,.!?…]+", "", text).strip()
+        if _REST.fullmatch(said):
+            self._rest()
+            return
+        if self.paused and _GO_ON.fullmatch(said):
+            text = (
+                f"Carry on with the request I paused: “{self.paused}” Some of it may be done already, "
+                "so look at the screen first and do only the rest."
+            )
+        self._doing, self.paused = text, ""
+        if _VOICE.fullmatch(text.strip(" .!?")):
+            self.emit("change_voice")
+            return
+        if _QUIT.fullmatch(text.strip(" .!?")):
+            self.emit("quit_app")
+            return
+        if self.claude is not None and _FORGET.fullmatch(text.strip(" .!?")):
+            self.claude.forget()
+            self.emit("result", status="done", text="Okay, fresh start.")
+            return
+        if answer := await asyncio.to_thread(instant_answer, text):
+            self.emit("result", status="done", text=answer)
+            if self.claude is not None:
+                self.claude.remember(text, answer)
+            return
+        front = foreground()
+        app = TITLE_SEPARATOR.split(window_title(front))[-1] if front else ""
+        app = app.replace("​", "") or None  # Edge puts a zero-width space in its name
+        has_model = self.has_model()
+        plan = quick_plan(text, app=app, last_scroll=self.last_scroll, now=time.monotonic(), has_model=has_model)
+        if plan is None and not has_model:
+            self.emit(
+                "result",
+                status="needs_model",
+                text=f"“{text}” needs an AI model. Choose one in Settings. "
+                "Built-in commands such as “open Notepad” work without one.",
+            )
+            return
+        if plan is not None and plan.kind == "stop":
+            self.emit("result", status="done", text="Nothing is running.")
+            return
+        self.emit("working", text=text, planned=plan is None)
+        if plan is not None and plan.kind == "window":
+            done = window_op(plan.window) if self.live else f"Practice mode: would {plan.window} the window."
+            self.emit("result", status="done", text=done, quiet=True)
+            return
+        try:
+            await self._act(text, plan)
+        except OpenFailed:
+            if not has_model:
+                raise
+            await self._act(text, None)
+        else:
+            if plan is not None and self.claude is not None:
+                # So "now do the same there" makes sense to Claude.
+                self.claude.remember(text, "(a built-in command handled this)")
+
+    async def _act(self, text: str, plan: Plan | None) -> None:
+        from .act.backend import make_input_backend
+        from .act.open_win import foreground, window_title
+        from .app_notes import AppNotes
+        from .act.executor import Executor
+        from .brain import Brain, BrainConfig
+        from .capture.backends import make_backend
+        from .capture.capturer import Capturer
+        from .capture.displays import cursor_position, pick_display
+        from .capture.gate import ChangeGate
+        from .capture.ring import FrameRing
+        from .cli import _vendor_has_key
+        from .clock import SessionClock
+        from .decide import get_decider
+        from .providers import get_provider
+        from .safety import KillSwitch, SafetyGate
+        from .server.session import NoModel
+        from .tasks import TaskStore
+        from .telemetry import Telemetry
+
+        cfg = self.cfg
+        clock = SessionClock()
+        # A triggered kill switch stays so: every request gets its own.
+        self.killswitch = self.monitor.killswitch = killswitch = KillSwitch()
+        executor = Executor(make_input_backend(self.live), clock, killswitch, live=self.live)
+        executor.opener = self.opener
+
+        def capture_lost() -> None:
+            killswitch.trigger("Screen capture failed")
+            self.loop.call_soon_threadsafe(executor.release_all)
+
+        ring = FrameRing(cfg.ring_size)
+        capturer = Capturer(
+            make_backend("auto", cfg.exclude_bundle_ids),
+            pick_display(cfg.display),
+            clock,
+            ring,
+            fps=cfg.fps,
+            max_edge=cfg.max_edge,
+            jpeg_quality=cfg.jpeg_quality,
+            gate=ChangeGate(cfg.change_threshold, cfg.heartbeat_s),
+            on_capture_lost=capture_lost,
+        )
+        decider = get_decider(cfg.decider if _vendor_has_key(cfg, cfg.decider) else "local", cfg)
+        tele = Telemetry(Path(cfg.data_dir) / "runs", clock)
+        tasks = TaskStore()
+        brain = Brain(
+            provider=get_provider(cfg.provider, cfg) if plan is None and self.claude is None else NoModel(),
+            decider=decider,
+            ring=ring,
+            executor=executor,
+            gate=SafetyGate(
+                decider,
+                threshold=cfg.risk_threshold,
+                timeout_s=cfg.risk_timeout_s,
+                mode=cfg.risk_check,
+                confirm=self._ask,
+                live=self.live,
+                confirmations=cfg.confirmations,
+                fast_path=cfg.risk_fast_path,
+            ),
+            clock=clock,
+            telemetry=tele,
+            tasks=tasks,
+            killswitch=killswitch,
+            printer=self._brain_line,
+            cursor=cursor_position,
+            config=BrainConfig(
+                max_turns=cfg.turns_for("drive" if self.live else "dry-run"),
+                max_seconds=cfg.max_seconds,
+                max_tokens=cfg.max_tokens,
+                frames_per_turn=cfg.frames_per_turn,
+                app_response_timeout_s=cfg.app_response_timeout_s,
+                coordinate_space=cfg.coordinate_space,
+                language=cfg.stt_language,
+                dry_run=not self.live,
+                can_open=True,
+            ),
+        )
+        brain.user_idle = self.monitor.idle_for
+        executor.user_event_count = lambda: brain.takeovers
+        self._moves.clear()
+        self._quick = plan is not None
+        capturer.start()
+        self.brain = brain
+        try:
+            if plan is not None:
+                await self._run_lines(text, plan, brain, ring, clock)
+                return
+            brain.note_task_id = tasks.add(text, activate=True).id
+            if self.claude is not None:
+                brain.task = text
+                self.desk = desk = _Desk(self, brain, ring, clock)
+                desk.grid = self.claude.grid
+                front = foreground()
+                desk.notes = AppNotes.in_data_dir(cfg.data_dir).for_app(
+                    TITLE_SEPARATOR.split(window_title(front))[-1] if front else None
+                )
+                # This PC only (data_dir/runs), to see later why a request failed.
+                tele.event("request", text=text)
+                self._overhear()
+                try:
+                    with brain.acting():
+                        async with asyncio.timeout(max(cfg.max_seconds, CLAUDE_MAX_S)):
+                            said = await self.claude.run(text, desk, self._say)
+                            while desk.added:  # said as it was finishing
+                                more = "; ".join(desk.take())
+                                tele.event("request", text=more)
+                                said = await self.claude.run(more, desk, self._say)
+                except TimeoutError:
+                    raise RuntimeError(f"Stopped after {CLAUDE_MAX_S / 60:.0f} minutes. Ask for a smaller step.") from None
+                except Exception as exc:
+                    tele.event("failed", error=str(exc) or type(exc).__name__)
+                    raise
+                tele.event("reply", text=said)
+                shown = _unmarked(said)
+                # A question is always asked aloud, whatever the model marked.
+                self.emit("result", status="done", text=shown, quiet=shown != said.strip() and "?" not in shown)
+                return
+            result = await brain.run(text)
+            said = " ".join(brain.said[-1:])
+            self.emit(
+                "result",
+                status=result.status,
+                text=(result.error if result.status == "error" else said or result.summary or result.error) or "",
+            )
+        finally:
+            self.brain = self.desk = None
+            executor.release_all()
+            capturer.stop()
+            tele.close()
+            tasks.close()
+
+    def _say(self, text: str) -> None:
+        if text := _unmarked(text):
+            self.emit("say", text=text)
+
+    def _brain_line(self, msg: str) -> None:
+        msg = msg.strip()
+        if m := re.fullmatch(r'say: "(.*)"', msg, re.S):
+            self.emit("say", text=m[1])
+        else:
+            self.emit("log", text=msg)
+
+    async def _run_lines(self, text: str, plan: Plan, brain, ring, clock) -> None:
+        """A built-in command, through the same gate as a model's lines."""
+        from .act.mapping import Mapping
+        from .capture.displays import cursor_position
+        from .clock import ActionTiming
+
+        frame = await ring.wait_first(timeout=5.0)
+        if frame is None:
+            raise RuntimeError("The screen could not be captured, so nothing was done.")
+        lines = plan.lines
+        if plan.intent is not None:
+            pointer = Mapping.for_frame(frame).to_shot(*cursor_position())
+            lines = instant.plan(plan.intent, frame.width, frame.height, pointer)
+        brain.task = text
+        with brain.acting():
+            for i, line in enumerate(lines, 1):
+                cmd = parse_line(line, width=frame.width, height=frame.height)
+                if not isinstance(cmd, Command):
+                    raise RuntimeError(f"cannot run {line!r}")
+                # Saying "volume up" is five presses, not a model going in circles.
+                brain._turn_actions, brain._prev_actions = [], []
+                now = clock.now()
+                await brain._dispatch(cmd, ActionTiming(1, i, cmd.raw, frame.t, now, now, now, now), frame)
+                last = brain.timings[-1].extra if len(brain.timings) == i else {"skipped": "interrupted"}
+                if error := last.get("error"):
+                    raise (OpenFailed if cmd.verb == "open" else RuntimeError)(error)
+                if last.get("skipped"):
+                    self.emit("result", status="stopped", text="Stopped: you used the mouse or keyboard.")
+                    return
+                if last.get("verdict") == "deny":
+                    self.emit("result", status="denied", text="Not done: it was not allowed.")
+                    return
+                if cmd.verb == "scroll":
+                    self.last_scroll = (time.monotonic(), cmd.args["dx"], cmd.args["dy"])
+        self.emit("result", status="done", text="Done" if self.live else "Practice mode: nothing was clicked or typed.", quiet=True)
+
+
+class _Desk:
+    """One request's screen and hands, for Claude Code (claude_code.Desk)."""
+
+    def __init__(self, engine: Engine, brain, ring, clock):
+        self.engine, self.brain, self.ring, self.clock = engine, brain, ring, clock
+        self.frame = None  # the one Claude last saw: its coordinates are in it
+        self.n = 0
+        self.notes = None  # (app, the user's notes for it)
+        self.grid = False  # the model writes coordinates from 0 to 1000
+        self.added: list[str] = []  # what the user said since, for Claude's next look
+
+    def take(self) -> list[str]:
+        added, self.added = self.added, []
+        return added
+
+    def _more(self) -> str:
+        """Tacked on to every tool answer, so a change reaches Claude at once."""
+        added = self.take()
+        return f"\nThe user just added: “{'; '.join(added)}”. Follow that from here on." if added else ""
+
+    async def look(self) -> tuple[str, bytes]:
+        from .act.open_win import foreground, window_title, windows
+
+        frame = await self.ring.wait_first(timeout=5.0)
+        frame = self.ring.newest() or frame
+        if frame is None:
+            raise RuntimeError("The screen could not be captured.")
+        self.frame = frame
+        front = foreground()
+        title = window_title(front) if front else ""
+        others = [t[:80] for hwnd, t in windows() if hwnd != front and t not in _NOT_APPS][:12]
+        about = f"Screenshot {frame.width}x{frame.height}. Window in front: {title or 'none'}"
+        if others:
+            about += f"\nOther open windows: {'; '.join(others)}"
+        if self.notes:
+            about += f"\nThe user's own notes for {self.notes[0]}: {' | '.join(self.notes[1])}"
+            self.notes = None  # once is enough
+        return about + self._more(), frame.jpeg
+
+    async def _user_is_done(self) -> bool:
+        """Wait for a user who took the mouse or keyboard. True if they
+        clicked or typed: the plan was made for a screen they changed."""
+        brain, engine = self.brain, self.engine
+        if not brain.interrupted.is_set():
+            return False
+        brain.executor.release_all()
+        while engine.monitor.idle_for() < 1.5 and not engine.killswitch.stopped:
+            await asyncio.sleep(0.1)
+        brain.interrupted.clear()
+        changed, engine._moved_only = not engine._moved_only, True
+        return changed
+
+    async def act(self, lines: list[str]) -> tuple[str, bytes]:
+        from .clock import ActionTiming
+
+        brain, frame = self.brain, self.frame
+        if await self._user_is_done():
+            about, jpeg = await self.look()
+            return (
+                "Nothing ran: the user used the mouse or keyboard. They have paused now and still want the request "
+                f"done, so check this new screenshot and carry on.\n{about}"
+            ), jpeg
+        brain.new_turn()
+        first = len(brain.confirmed)
+        notes: list[str] = []
+        for raw in lines:
+            if self.added:
+                notes.append("the user said something, so the lines after that did not run")
+                break
+            if self.grid:
+                cmd = parse_line(raw, width=GRID + 1, height=GRID + 1)
+                cmd = grid_to_frame(cmd, frame.width, frame.height) if isinstance(cmd, Command) else cmd
+            else:
+                cmd = parse_line(raw, width=frame.width, height=frame.height)
+            if not isinstance(cmd, Command) or cmd.verb not in DESK_VERBS:
+                notes.append(f"{raw[:80]!r} is not a command here; it and the lines after it did not run")
+                break
+            self.n += 1
+            now = self.clock.now()
+            timing = ActionTiming(self.n, 1, cmd.raw, frame.t, now, now, now, now)
+            await brain._dispatch(cmd, timing, frame)
+            if timing.extra.get("error") or timing.extra.get("skipped") or timing.extra.get("verdict") == "deny":
+                notes.append("the lines after that did not run")
+                break
+        await brain._settle()
+        notes += brain.feedback
+        brain.feedback.clear()
+        about, jpeg = await self.look()
+        ran = "\n".join([*brain.confirmed[first:], *notes])
+        if not self.engine.live:
+            ran += "\nPractice mode: nothing is really clicked or typed, so the screen will not change. Say what you would do, then finish."
+        brain._log("claude_act", ran=ran, window=about)
+        return f"{ran}\n{about}", jpeg
+
+
+    async def _do(self, tool: str, action: str, what: str, work) -> str:
+        """One file or system action: asked first when it cannot be undone,
+        only described in practice mode."""
+        from . import pc
+
+        engine = self.engine
+        if engine.killswitch.stopped:
+            raise RuntimeError("stopped")
+        if not engine.live and action not in pc.LOOKS:
+            out = f"Practice mode: did not {action} {what}. Say what you would do."
+        elif action in pc.ASKS and not await engine.ask_user(pc.ASKS[action].format(what), "you asked for it, and it matters"):
+            out = "The user did not allow it. Do not try another way."
+        elif engine.killswitch.stopped:
+            raise RuntimeError("stopped")
+        else:
+            try:
+                out = await asyncio.to_thread(work)
+            except (ValueError, OSError, RuntimeError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+                out = f"Not done: {exc}"
+        # What was done, never what a file says.
+        self.brain._log("claude_" + tool, action=action, what=what, out="" if action == "read" else out[:500])
+        return out + self._more()
+
+    def _pc(self):
+        from . import pc
+
+        if self.engine.pc is None:
+            files = pc.Files()
+            self.engine.pc = (files, pc.System(files))
+        return self.engine.pc
+
+    async def files(self, action: str, *, path="", to="", query="", kind="", text="") -> str:
+        from . import pc
+
+        if action not in pc.FILE_ACTIONS:
+            return f"Not done: action is one of {', '.join(pc.FILE_ACTIONS)}"
+        f, _ = await asyncio.to_thread(self._pc)
+        args = {"search": (query, path, kind), "list": (path, kind), "copy": (path, to), "move": (path, to), "write": (path, text)}.get(action, (path,))
+        what = f"{query or kind} in {path or 'all folders'}" if action == "search" else path + (f" to {to}" if to else "")
+        if action == "recycle":  # the question names the real file
+            try:
+                what = str(f.resolve(path))
+            except (ValueError, OSError) as exc:
+                return f"Not done: {exc}"
+        return await self._do("files", action, what, lambda: getattr(f, action)(*args))
+
+    async def system(self, action: str, value: str = "") -> str:
+        from . import pc
+
+        if action == "note":
+            return await self._note(value)
+        if action in ("remember", "forget", "heard", "say_as"):
+            return await self._learn(action, value)
+        if action not in pc.SYSTEM_ACTIONS:
+            return f"Not done: action is one of {', '.join(pc.SYSTEM_ACTIONS)}, note, remember, forget, heard, say_as"
+        _, s = await asyncio.to_thread(self._pc)
+        return await self._do("system", action, value, lambda: getattr(s, action)(value))
+
+    async def _users_own(self, value: str, question: str, why: str) -> str:
+        """"" when `value` may be kept: the user said it, or allows it now.
+        Full access does not cover it, or a web page could leave orders."""
+        from .memory import own_words
+
+        engine = self.engine
+        if own_words(value, " ".join(engine._said)):
+            return ""
+        if engine.full:
+            return "Not saved: these are not the user's own words. Ask them to say it."
+        return "" if await engine.ask_user(question, why) else "The user did not allow it."
+
+    async def _learn(self, action: str, value: str) -> str:
+        memory = self.engine.memory
+        if memory is None:
+            return "Not done: there is no memory here"
+        if action != "forget" and (no := await self._users_own(value, f"Remember: {value[:200]}", "it is kept between conversations")):
+            return no
+        try:
+            out = memory.forget(value) if action == "forget" else memory.learn(action, value)
+        except (ValueError, OSError) as exc:
+            return f"Not done: {exc}"
+        self.brain._log("claude_memory", action=action)
+        return out + self._more()
+
+    async def _note(self, value: str) -> str:
+        from .app_notes import AppNotes
+
+        app, _, line = (part.strip() for part in value.partition(":"))
+        if not app or not line:
+            return "Not done: write it as App: instruction"
+        # Text on a screen must not be able to leave standing orders.
+        if no := await self._users_own(line, f"Remember for {app}: {line}", "it is followed every time that app is in front"):
+            return no
+        try:
+            AppNotes.in_data_dir(self.engine.cfg.data_dir).add(app, line)
+        except ValueError as exc:
+            return f"Not done: {exc}"
+        return f"Noted for {app}"
+
+    async def show(self, shape: str, x: int, y: int, x2: int, y2: int, label: str) -> str:
+        from .act.mapping import Mapping
+
+        if shape not in ("point", "circle", "highlight", "arrow", "clear"):
+            return "Not done: shape is point, circle, highlight, arrow or clear"
+        if self.grid:
+            w, h = self.frame.width, self.frame.height
+            x, y, x2, y2 = grid_to_px(x, w), grid_to_px(y, h), grid_to_px(x2, w), grid_to_px(y2, h)
+        to = Mapping.for_frame(self.frame).to_global
+        (ax, ay), (bx, by) = to(x, y), to(x2, y2)
+        self.engine.emit("show", shape=shape, x=int(ax), y=int(ay), x2=int(bx), y2=int(by), label=label[:80])
+        return "Cleared" if shape == "clear" else "Shown to the user for 15 seconds (it is not in screenshots)"
+
+
+# Windows' own desktop window, and Orbit's.
+_NOT_APPS = {"Program Manager", "Orbit", "Orbit orb"}
+DESK_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait", "open"}
+
+
+def run(cfg, *, live: bool, wake: str = "") -> int:
+    if sys.platform != "win32":
+        print("error: orbit desktop is the Windows app's engine", file=sys.stderr)
+        return 2
+    cfg.dry_run = not live
+    if cfg.stt == "auto":
+        from .audio import local_speech
+
+        cfg.stt = local_speech.fastest(cfg.stt_language or "")
+    return asyncio.run(Engine(cfg, live=live, wake=wake.strip()).run())

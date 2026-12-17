@@ -1,0 +1,539 @@
+"""The Windows app's engine: phrases, app names, confirmations. No real input."""
+
+import asyncio
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from orbit import desktop
+from orbit.desktop import Engine, Plan, quick_plan, strip_wake, stuck
+
+
+@pytest.mark.parametrize(
+    "said, lines",
+    [
+        ("Show desktop.", ["press cmd+d"]),
+        ("Switch window", ["press alt+tab"]),
+        ("close this window", ["press alt+f4"]),
+        ("Copy that.", ["press ctrl+c"]),
+        ("please save", ["press ctrl+s"]),
+        ("mute", ["press mute"]),
+        ("volume up", ["press volumeup"] * 5),
+        ("dictate open the door, and then run", ['type "open the door, and then run"']),
+        ("google weather in Delhi", ['open "https://www.google.com/search?q=weather+in+Delhi"']),
+        ("search YouTube for lofi & jazz", ['open "https://www.youtube.com/results?search_query=lofi+%26+jazz"']),
+    ],
+)
+def test_phrases(said, lines):
+    assert quick_plan(said).lines == tuple(lines)
+
+
+def test_open_words_and_window_changes():
+    for said in ("open Notepad.", "launch notepad", "switch to Notepad", "Start Notepad please"):
+        assert quick_plan(said).intent.text.lower() == "notepad"
+    assert quick_plan("go to the next tab").intent.keys == ("control", "tab")
+    assert quick_plan("maximise the window") == Plan("window", window="maximize")
+    assert quick_plan("minimize") == Plan("window", window="minimize")
+    assert quick_plan("stop").kind == "stop"
+    assert quick_plan("close the deal with Sam") is None
+    assert quick_plan("open settings and turn on dark mode") is None
+
+
+def test_type_is_literal_only_without_a_model():
+    said = "type hello, how are you"
+    assert quick_plan(said, has_model=True) is None
+    assert quick_plan(said, has_model=False).lines == ('type "hello, how are you"',)
+
+
+def test_wake_word():
+    assert strip_wake("Orbit, open Notepad.") == ("open Notepad.", True)
+    assert strip_wake("Hey Orbit open it") == ("open it", True)
+    assert strip_wake("orbital mechanics") == ("orbital mechanics", False)
+
+
+def engine(live=False, **cfg):
+    events = []
+    e = Engine(SimpleNamespace(**cfg), live=live, emit=lambda event, **f: events.append((event, f)))
+    return e, events
+
+
+def test_whisper_gets_the_language(monkeypatch):
+    np = pytest.importorskip("numpy")
+    from orbit.audio import local_speech as ls
+
+    seen = []
+    m = object.__new__(ls.Model)
+    m.np, m.spec, m.options = np, "whisper:small", {}
+    m.asr = SimpleNamespace(recognize=lambda wave, **kw: seen.append(kw.get("language")) or "ok")
+    m.transcribe(b"\0\0" * 16000, 16000, "en")
+    m.transcribe(b"\0\0" * 16000, 16000, "")
+    assert seen == ["en", None]
+
+
+def test_needs_model_is_said_plainly(monkeypatch):
+    if sys.platform != "win32":
+        pytest.skip("reads the window in front")
+    e, events = engine()
+    monkeypatch.setattr(e, "has_model", lambda: False)
+    asyncio.run(e.request("book me a flight to Goa"))
+    assert events[0][1]["status"] == "needs_model"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32")
+@pytest.mark.parametrize("answer, moved, expected", [(True, False, True), (False, False, False), (True, True, False)])
+def test_confirmation(monkeypatch, answer, moved, expected):
+    from orbit.act import open_win
+
+    front = iter([1, 2, 2] if moved else [1, 1, 1])
+    monkeypatch.setattr(open_win, "foreground", lambda: next(front))
+    monkeypatch.setattr(open_win, "window_title", lambda h: "Inbox - Mail")
+    monkeypatch.setattr(open_win, "activate", lambda h: False)
+
+    async def go():
+        e, events = engine(live=True)
+        e.loop = asyncio.get_running_loop()
+        ask = asyncio.create_task(e._ask(SimpleNamespace(verb="press", raw="press return", args={}), SimpleNamespace(reason="may send")))
+        await asyncio.sleep(0)
+        await e.handle({"cmd": "confirm", "id": 99, "yes": True})  # an old prompt's answer
+        assert not ask.done()
+        e.brain = SimpleNamespace(interrupt=lambda *a: pytest.fail("a click on Allow is not a takeover"))
+        e._on_user_input("mouse_down")
+        await e.handle({"cmd": "confirm", "id": 1, "yes": answer})
+        return await ask
+
+    assert asyncio.run(go()) is expected
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32")
+class TestOpen:
+    APPS = ["Notepad", "Google Chrome", "Word", "WordPad", "Visual Studio Code", "PowerPoint", "Uninstall Foo", "Foo Player"]
+
+    @pytest.mark.parametrize(
+        "said, app",
+        [
+            ("notepad", "Notepad"),
+            ("note pad", "Notepad"),
+            ("chrome", "Google Chrome"),
+            ("word", "Word"),
+            ("VS Code", "Visual Studio Code"),
+            ("power point", "PowerPoint"),
+            ("foo", "Foo Player"),
+            ("photoshop", None),
+            ("", None),
+        ],
+    )
+    def test_names(self, said, app):
+        from orbit.act.open_win import best_match
+
+        assert best_match(said, self.APPS) == app
+
+    def test_unknown_names_and_schemes_never_start_anything(self, monkeypatch):
+        from orbit.act import open_win
+
+        monkeypatch.setattr(open_win, "start_apps", lambda: {"Notepad": "np"})
+        monkeypatch.setattr(open_win.subprocess, "Popen", lambda *a, **k: pytest.fail("started"))
+        monkeypatch.setattr(open_win.os, "startfile", lambda *a: pytest.fail("started"))
+        for name in ("C:\\Windows\\System32\\format.com", "file:///C:/x.exe", "ms-settings:", "..\\evil"):
+            with pytest.raises(RuntimeError):
+                open_win.WindowsOpener()(name)
+
+    def test_running_app_is_the_title_suffix(self):
+        from orbit.act.open_win import window_for
+
+        wins = [(1, "How to use Notepad - Google Chrome"), (2, "notes.txt - Notepad")]
+        assert window_for("Notepad", wins) == 2
+        assert window_for("Word", wins) is None
+
+
+def test_prompt_offers_open_only_when_it_works():
+    from orbit.brain.prompt import system_prompt
+
+    with_open = system_prompt(platform="windows", can_open=True)
+    assert 'open "Name"' in with_open and "Press win to open Start" not in with_open
+    assert 'open "Name"' not in system_prompt(platform="windows")
+
+
+def test_a_moving_mouse_stops_a_model_run_but_not_a_built_in_command():
+    e, _ = engine()
+    hits = []
+    e.loop = SimpleNamespace(call_soon_threadsafe=lambda fn, *a: fn(*a))
+    e.brain = SimpleNamespace(interrupt=lambda reason, *a: hits.append(reason))
+    for i in range(6):
+        e._on_user_input("mouse_move", at=10 + i * 0.01)
+    assert hits == ["user mouse_move"] * 3  # the first few are a bumped desk
+    e._quick = True
+    e._on_user_input("mouse_move", at=10.1)
+    e._on_user_input("mouse_down", at=10.1)
+    assert hits[3:] == ["user mouse_down"]
+
+
+@pytest.mark.parametrize(
+    "model, thinks",
+    [
+        ("claude-opus-5-5", True),
+        ("claude-haiku-5-5", True),
+        ("claude-sonnet-5", True),
+        ("claude-sonnet-4-5-20250929", False),
+        ("claude-haiku-4-5", False),
+    ],
+)
+def test_claude_models_that_think_get_room_for_the_answer(model, thinks):
+    from orbit.providers.anthropic import build_payload
+    from orbit.providers.base import Message
+
+    p = build_payload(model, [Message("user", "hi")], [], 600)
+    assert (p["max_tokens"] > 600) is thinks
+    assert ("output_config" in p) is thinks
+
+
+@pytest.mark.parametrize("tap", [True, False])
+def test_a_held_key_records_through_pauses_and_a_tap_stops_at_one(monkeypatch, tap):
+    import numpy as np
+
+    from orbit import audio
+    from orbit.desktop import Engine
+
+    rate, n = 16000, 320
+    quiet = bytes(n * 2)
+    tone = (np.sin(np.arange(n) * 0.2) * 12000).astype("<i2").tobytes()
+    fed = [quiet] * 30 + [tone] * 40 + [quiet] * 100 + [tone] * 40
+    sent = 0
+    engine = Engine(None, live=False, emit=lambda *a, **k: None)
+
+    async def mic():
+        nonlocal sent
+        for chunk in fed + [quiet] * 200:
+            if not tap and sent == len(fed):
+                engine.finish.set()  # the key is let go after the second phrase
+            sent += 1
+            yield chunk, rate
+
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+
+    async def go():
+        engine.hold = True
+        if tap:
+            await engine.handle({"cmd": "tap"})
+        return await engine._capture()
+
+    pcm, _ = asyncio.run(go())
+    chunks = len(pcm) // (n * 2)
+    assert chunks < len(fed) if tap else chunks >= len(fed)
+
+
+@pytest.mark.parametrize(
+    "said, wake, expected",
+    [
+        ("Listen, Orbit. Open Notepad.", "", ("Open Notepad.", True)),
+        ("Orbit, hey, scroll down", "", ("scroll down", True)),
+        ("Hey Orbit!", "", ("", True)),
+        ("Listen to me", "", ("Listen to me", False)),
+        ("Hey Jarvis, open Notepad", "jarvis", ("open Notepad", True)),
+        ("Orbit, open Notepad", "jarvis", ("Orbit, open Notepad", False)),
+    ],
+)
+def test_wake_phrases(said, wake, expected):
+    assert strip_wake(said, wake) == expected
+
+
+def test_a_conversation_goes_on_without_the_wake_word_and_never_hears_itself():
+    e, events = engine()
+    e.hands_wanted = True
+    opened = []
+
+    async def hands():
+        opened.append(e.awake_until > 0)
+
+    async def asked():
+        e._requested = True
+        e.emit("result", status="done", text="Here it is.")
+        await e.handle({"cmd": "speaking", "on": True})
+
+    e._handsfree = hands
+
+    async def go():
+        await e._guard(asked())
+        await asyncio.sleep(0)
+        assert opened == []  # still talking
+        await e.handle({"cmd": "speaking", "on": False})
+        await asyncio.sleep(0)
+
+    asyncio.run(go())
+    assert opened == [True]
+    assert ("wake", {"follow": True}) in events
+
+
+@pytest.mark.parametrize(
+    "wake, heard, requests",
+    [
+        ("", ["Hey Orbit", "Thank you.", "open Notepad"], []),
+        ("", ["nice weather", "Hey Orbit", "open Notepad"], ["open Notepad"]),
+        ("", ["nice weather", "open Notepad"], []),
+        ("*", ["Hmm.", "open the window settings"], ["open the window settings"]),
+    ],
+)
+def test_handsfree_acts_only_on_what_it_should(monkeypatch, wake, heard, requests):
+    from orbit import audio
+
+    e, _ = engine()
+    e.wake = wake
+    queue, ran = list(heard), []
+
+    class Vad:
+        def __init__(self, rate):
+            pass
+
+        def feed(self, pcm, emit_speech, masked=False):
+            return [SimpleNamespace(kind="end", pcm=pcm)]
+
+    async def mic():
+        for _ in heard:
+            yield b"\0\0", 16000
+
+    async def transcribe(pcm, rate, ready=None):
+        return queue.pop(0)
+
+    async def request(text):
+        ran.append(text)
+
+    monkeypatch.setattr(audio, "EnergyVAD", Vad)
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    e._transcribe, e.request = transcribe, request
+
+    async def go():
+        await e._handsfree()
+        if e.job:
+            await e.job
+
+    asyncio.run(go())
+    assert ran == requests
+
+
+def test_a_looping_transcript_is_noise():
+    assert stuck("I'm sorry " * 100)
+    assert not stuck("open Notepad and write a shopping list with milk, eggs, bread and some fruit")
+    assert not stuck("volume up volume up volume up")
+
+
+@pytest.mark.parametrize("said", ["Can you change your voice?", "Use a different voice.", "Switch voice"])
+def test_change_voice_is_the_apps_to_do(said):
+    e, events = engine()
+    asyncio.run(e.request(said))
+    assert events == [("change_voice", {})]
+
+
+@pytest.mark.parametrize("said, quits", [("Turn off yourself.", True), ("Close Orbit", True), ("turn off the music", False)])
+def test_quit_means_orbit_only(said, quits):
+    from orbit.desktop import _QUIT
+
+    assert bool(_QUIT.fullmatch(said.strip(" .!?"))) == quits
+
+
+@pytest.mark.parametrize("talked, opens", [(True, True), (False, False)])
+def test_one_press_starts_a_conversation(monkeypatch, talked, opens):
+    e, _ = engine()
+    e._talked, opened = talked, []
+    monkeypatch.setattr(e, "_voice_is_local", lambda: True)
+
+    async def hands():
+        opened.append(True)
+
+    e._handsfree = hands
+
+    async def go():
+        e._hear(follow=True)
+        await asyncio.sleep(0)
+
+    asyncio.run(go())
+    assert bool(opened) is opens
+
+
+def test_the_user_can_change_or_stop_a_running_request(monkeypatch):
+    from orbit import audio
+
+    queue = ["some film dialogue", "Orbit, make it blue instead", "stop"]
+    e, events = engine()
+    e._talked, stopped = True, []
+    e.desk = desktop._Desk(e, None, None, None)
+    monkeypatch.setattr(e, "busy", lambda: True)
+
+    class Vad:
+        def __init__(self, rate): ...
+        def feed(self, pcm, emit_speech, masked=False):
+            return [SimpleNamespace(kind="end", pcm=pcm)]
+
+    async def mic():
+        while queue:
+            yield b"\0\0", 16000
+
+    async def transcribe(pcm, rate, ready=None):
+        return queue.pop(0)
+
+    async def stop(why):
+        stopped.append(why)
+
+    monkeypatch.setattr(audio, "EnergyVAD", Vad)
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    e._transcribe, e.stop = transcribe, stop
+
+    async def go():
+        await e._handsfree()
+        await asyncio.sleep(0)
+
+    asyncio.run(go())
+    assert stopped == ["You said stop"]
+    assert "make it blue instead" in e.desk._more() and e.desk._more() == ""
+
+
+def listener(monkeypatch, heard, **state):
+    """An engine whose microphone hears these sentences, one per chunk."""
+    from orbit import audio
+
+    e, events = engine()
+    queue, ran = list(heard), []
+    for k, v in state.items():
+        setattr(e, k, v)
+
+    class Vad:
+        def __init__(self, rate): ...
+        def feed(self, pcm, emit_speech, masked=False):
+            return [SimpleNamespace(kind="end", pcm=pcm)]
+
+    async def mic():
+        while queue:
+            yield b"\0\0", 16000
+
+    async def transcribe(pcm, rate, ready=None):
+        return queue.pop(0)
+
+    async def request(text):
+        ran.append(text)
+
+    monkeypatch.setattr(audio, "EnergyVAD", Vad)
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    e._transcribe, e.request = transcribe, request
+
+    async def go():
+        await e._handsfree()
+        if e.job:
+            await e.job
+
+    asyncio.run(go())
+    return e, events, ran
+
+
+@pytest.mark.parametrize("word", ["Wait.", "Take a rest", "okay, hold on a minute", "go ideal", "Be quiet, please."])
+def test_rest_is_idle_until_the_wake_word(monkeypatch, word):
+    import time
+
+    heard = [word, "open Notepad", "Orbit, open Chrome"]
+    e, events, ran = listener(monkeypatch, heard, hands_wanted=True, awake_until=time.monotonic() + 90)
+    assert ("rest", {"paused": False}) in events
+    assert ran == ["open Chrome"] and not e.resting
+
+
+def test_rest_needs_the_word_orbit_even_when_anything_is_a_request(monkeypatch):
+    _, _, ran = listener(monkeypatch, ["rest", "open the window settings", "Orbit, open Chrome"], wake="*", hands_wanted=True, resting=True)
+    assert ran == ["open Chrome"]
+
+
+@pytest.mark.parametrize("said", ["wait for the download to finish then open it", "pause", "rest of the page please", "sleep the computer"])
+def test_a_longer_sentence_is_a_request(said):
+    assert not desktop._REST.fullmatch(said)
+
+
+class Echo:
+    duck = False
+
+    def listen(self): ...
+    def learn(self): ...
+    def heard(self, pcm):
+        return pcm, False
+
+
+@pytest.mark.parametrize(
+    "heard, requests, cut",
+    [
+        (["sunny with a light breeze", "some film dialogue"], [], False),
+        (["Orbit, open Chrome"], ["open Chrome"], True),
+        (["Stop."], [], True),
+        (["wait"], [], True),
+    ],
+)
+def test_the_user_can_talk_over_a_reply(monkeypatch, heard, requests, cut):
+    e, _, ran = listener(
+        monkeypatch, heard, hands_wanted=True, _speaking=True, _echo=Echo(), _reading="It is sunny, with a light breeze."
+    )
+    assert ran == requests and e._hush.is_set() is cut
+    assert e.resting is (heard == ["wait"])
+
+
+def test_wait_puts_a_task_aside_and_continue_takes_it_up(monkeypatch):
+    e, events = engine()
+    ran = []
+
+    async def stop(why):
+        e.emit("result", status="stopped", text=why)
+
+    async def act(text, plan):
+        ran.append(text)
+
+    e.stop, e._act, e.has_model = stop, act, lambda: True
+
+    async def go():
+        await e.request("write a poem in Notepad")
+        await e._pause()
+        assert e.resting and events[-1] == ("rest", {"paused": True})
+        await e.request("Continue.")
+
+    asyncio.run(go())
+    assert "write a poem in Notepad" in ran[1] and "look at the screen first" in ran[1]
+
+
+def test_the_mark_for_a_silent_reply_is_never_shown():
+    from orbit.claude_code import QUIET, SYSTEM
+
+    assert QUIET in SYSTEM
+    assert desktop._unmarked(f"Notepad is open. {QUIET}") == "Notepad is open."
+
+
+@pytest.mark.parametrize("pause_then_more", [False, True])
+def test_handsfree_transcribes_in_the_pause_that_ends_a_sentence(pause_then_more, monkeypatch):
+    import orbit.audio as audio
+
+    def chunk(level):
+        return (level.to_bytes(2, "little", signed=True) + (-level).to_bytes(2, "little", signed=True)) * 240
+
+    loud, quiet = chunk(8000), chunk(0)
+    sound = [quiet] * 5 + [loud] * 20 + [quiet] * 11 + ([loud] * 10 if pause_then_more else []) + [quiet] * 20
+    e, _ = engine()
+    e.wake = "Orbit"
+    lengths, ran = [], []
+
+    async def mic():
+        for pcm in sound:
+            yield pcm, 16000
+            await asyncio.sleep(0)
+
+    class Stt:
+        async def transcribe(self, pcm, rate):
+            lengths.append(len(pcm))
+            return "Orbit, open Notepad"
+
+    async def request(text):
+        ran.append(text)
+
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    e.stt, e.request = Stt(), request
+
+    async def go():
+        await e._handsfree()
+        if e.job:
+            await e.job
+
+    asyncio.run(go())
+    assert ran == ["open Notepad"]
+    # Started in the pause; talking on throws that one away and makes another.
+    assert len(lengths) == (2 if pause_then_more else 1)
+    assert lengths == sorted(lengths)

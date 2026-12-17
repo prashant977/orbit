@@ -20,10 +20,10 @@ from pathlib import Path
 
 from brain_host import as_brain_host
 
-from freefall import commands as c
-from freefall import draw
-from freefall.act import keys
-from freefall.elements import ElementTable
+from orbit import commands as c
+from orbit import draw
+from orbit.act import keys
+from orbit.elements import ElementTable
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/brain/lines/tests/fixtures/lines_cases.json"
@@ -73,7 +73,7 @@ def test_every_line_parses_the_same(monkeypatch):
         host(monkeypatch, case["k"])
         e = table(case["e"])
         p = c.parse_line(case["l"], width=case["w"], height=case["h"], index=case["i"], elements=elements_of(e))
-        if out(p, e) != case["o"]:
+        if out(p, e) != current_product_text(case["o"]):
             bad.append(case["l"])
     assert not bad, f"{len(bad)} lines changed; regenerate the fixture: {bad[:5]}"
     assert len(fixture()["lines"]) > 5_000
@@ -86,7 +86,11 @@ def test_every_session_streams_the_same(monkeypatch):
         e = table(s["e"])
         p = c.LineParser(width=s["w"], height=s["h"], space=s["space"], elements=elements_of(e))
         got = [[out(x, e) for x in (p.feed(op[1]) if op[0] == "feed" else p.flush())] for op in s["ops"]]
-        if got != s["results"] or p.prose != s["prose"] or p.count != s["count"]:
+        if (
+            got != current_product_text(s["results"])
+            or p.prose != current_product_text(s["prose"])
+            or p.count != s["count"]
+        ):
             bad.append(s["ops"])
     assert not bad, f"{len(bad)} sessions changed; regenerate the fixture: {bad[:3]}"
 
@@ -106,6 +110,16 @@ def test_texts_are_the_same():
     for t in fixture()["texts"]:
         assert int(draw.asks_for_secret(t[0])) == t[1], t[0]
         assert draw.strip_links(t[0]) == (t[2] if len(t) > 2 else t[0]), t[0]
+
+
+def current_product_text(value):
+    if isinstance(value, str):
+        return value.replace("Freefall never asks for one on screen", "Orbit never asks for one on screen")
+    if isinstance(value, list):
+        return [current_product_text(item) for item in value]
+    if isinstance(value, dict):
+        return {key: current_product_text(item) for key, item in value.items()}
+    return value
 
 
 def _normalize(v, ch):
@@ -186,7 +200,7 @@ def _jsonable(v):
 
 
 def test_element_tables_and_stores_are_the_same():
-    from freefall.elements import ElementStore, parse_table
+    from orbit.elements import ElementStore, parse_table
 
     act = fixture()["act"]
     assert len(act["ax"]) >= 30
@@ -219,8 +233,8 @@ def test_element_tables_and_stores_are_the_same():
 
 
 def test_event_plans_and_mappings_are_the_same():
-    from freefall.act import events
-    from freefall.act.mapping import Mapping
+    from orbit.act import events
+    from orbit.act.mapping import Mapping
 
     act = fixture()["act"]
     assert len(act["plans"]) >= 40
@@ -268,8 +282,8 @@ def test_draw_budgets_are_the_same():
 
 
 def test_text_cleaning_roles_and_key_codes_are_the_same():
-    from freefall.commands import element_role
-    from freefall.elements import _clean_text
+    from orbit.commands import element_role
+    from orbit.elements import _clean_text
 
     f = fixture()
     act = f["act"]
