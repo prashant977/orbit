@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from freefall.audio import local_speech
-from freefall.audio.stt import make_stt
-from freefall.config import Config
+from orbit.audio import local_speech
+from orbit.audio.stt import make_stt
+from orbit.config import Config
 
 CANARY = "canary:180m-flash"
 PCM = bytes(6400)
@@ -27,7 +27,7 @@ def runtime(monkeypatch):
     monkeypatch.setitem(sys.modules, "onnxruntime", MagicMock())
     monkeypatch.setattr(local_speech, "_model", None)
     monkeypatch.setattr(local_speech, "problem", lambda _: None)
-    monkeypatch.setenv("FREEFALL_SPEECH_LANGUAGE", "en")
+    monkeypatch.setenv("ORBIT_SPEECH_LANGUAGE", "en")
     return asr
 
 
@@ -53,7 +53,12 @@ def test_preloaded_model_does_not_keep_another_requests_language(runtime):
     assert [call.kwargs["language"] for call in calls] == ["fr", "es", "en", "fr"]
 
 
-@pytest.mark.parametrize("spec", ["parakeet:v3", "whisper:small", "whisper:turbo"])
+def test_whisper_uses_the_chosen_language(runtime):
+    recognize("whisper:small", "fr")
+    assert runtime.load_model.return_value.recognize.call_args.kwargs["language"] == "fr"
+
+
+@pytest.mark.parametrize("spec", ["parakeet:v3"])
 def test_auto_detecting_models_keep_their_own_language_detection(runtime, spec):
     recognize(spec, "fr")
     assert "language" not in runtime.load_model.return_value.recognize.call_args.kwargs

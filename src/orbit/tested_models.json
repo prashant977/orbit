@@ -1,0 +1,8 @@
+{
+  "about": "Models that passed the Orbit benchmark (item 395). orbit models marks them 'tested with Orbit'. Add an id only after it passes the benchmark.",
+  "updated": "2026-12-15",
+  "models": {
+    "openrouter": [],
+    "vercel": []
+  }
+}

@@ -6,10 +6,12 @@ import os
 
 import pytest
 
-from freefall.audio import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
-from freefall.audio.sources import resample, wav_chunks
-from freefall.cli import build_parser, main
-from freefall.decide.fake import FakeDecider
+import orbit.audio as audio
+import orbit.cli as cli
+from orbit.audio import EnergyVAD, FakeSTT, VoicePipeline, read_wav, write_wav
+from orbit.audio.sources import resample, wav_chunks
+from orbit.cli import build_parser, main
+from orbit.decide.fake import FakeDecider
 
 RATE = 16000
 
@@ -169,6 +171,21 @@ def test_voice_pipeline_ignores_speech_when_the_decider_fails(tmp_path):
     assert finals == ["open mail"]
 
 
+def test_voice_test_reports_one_utterance_without_planner_access(monkeypatch, capsys):
+    async def mic():
+        yield tone(0.6), RATE
+        yield silence(1.0), RATE
+
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    monkeypatch.setattr(audio, "make_stt", lambda *_: FakeSTT("अरबित से हेलो"))
+
+    assert cli.main(["voice-test", "--stt", "fake:test"]) == 0
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [event["event"] for event in events] == ["loading", "ready", "listening", "processing", "result"]
+    assert events[-1]["text"] == "अरबित से हेलो"
+    assert events[-1]["addressed"] is True
+
+
 def test_cli_parser_and_replay(tmp_path, capsys):
     args = build_parser().parse_args(["run", "--text", "x", "--provider", "fake:s"])
     assert args.live is False and args.text == "x"
@@ -207,8 +224,8 @@ def test_voice_source_failure_is_reported_not_hung(monkeypatch):
     the source is a stub that raises."""
     import types
 
-    from freefall import audio, cli
-    from freefall.config import Config
+    from orbit import audio, cli
+    from orbit.config import Config
 
     async def broken_mic(*_a, **_k):
         raise RuntimeError("live mic needs the voice extra")
@@ -242,11 +259,11 @@ def test_openai_transcription_language(monkeypatch, tmp_path, setting, expected)
 
     import httpx
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import load_config
+    from orbit.audio import stt as stt_mod
+    from orbit.config import load_config
 
-    monkeypatch.delenv("FREEFALL_STT_LANGUAGE", raising=False)
-    monkeypatch.delenv("FREEFALL_OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("ORBIT_STT_LANGUAGE", raising=False)
+    monkeypatch.delenv("ORBIT_OPENAI_BASE_URL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     config_file = tmp_path / "config.toml"
     config_file.write_text(setting, encoding="utf-8")
@@ -284,8 +301,8 @@ def test_gemini_stt_mocked(monkeypatch):
 
     import httpx
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import Config
+    from orbit.audio import stt as stt_mod
+    from orbit.config import Config
 
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     seen = {}
@@ -317,8 +334,8 @@ def _stt_capture(monkeypatch, spec, env=None):
 
     import httpx
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import Config
+    from orbit.audio import stt as stt_mod
+    from orbit.config import Config
 
     for name in ("OPENAI_API_KEY", "OPENAI_COMPATIBLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
@@ -366,8 +383,8 @@ def test_deepseek_stt_mocked(monkeypatch):
     import httpx
     import pytest
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import Config
+    from orbit.audio import stt as stt_mod
+    from orbit.config import Config
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     seen = []
@@ -399,8 +416,8 @@ def test_deepseek_stt_refuses_audio_over_its_cap_before_sending(monkeypatch):
     import httpx
     import pytest
 
-    from freefall.audio import stt as stt_mod
-    from freefall.config import Config
+    from orbit.audio import stt as stt_mod
+    from orbit.config import Config
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
     seen = []

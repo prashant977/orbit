@@ -1,0 +1,88 @@
+<!--
+  Orbit for Windows: the client binary and the bundled brain (python.org's
+  signed embeddable CPython with the brain and its pinned dependencies). WiX
+  Toolset 5 and its UI extension, built by build-msi.ps1, which stages the
+  files and passes the three variables below.
+  Per-user install into Local AppData; bin\ goes on the user's PATH. A Start menu
+  entry "Orbit" runs orbit.cmd, which starts the brain and asks for
+  tasks. A second Start menu entry opens the voice-check window. The installer shows the license, progress, and a last page that says
+  where Orbit went and how to start it. Apps and features lists it.
+
+  Built on the public msi job, which also installs it, checks the Start menu
+  entry and the Apps and features entry, and removes it (check-msi.ps1).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package
+      Name="Orbit"
+      Manufacturer="Orbit"
+      Version="$(var.Version)"
+      UpgradeCode="8D6C5AB6-8F37-48D5-A26A-382165881EF5"
+      Scope="perUser"
+      Compressed="yes">
+    <Icon Id="OrbitAppIcon" SourceFile="$(var.OrbitIcon)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Orbit is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Apps and features: links. No Modify button (there is one feature):
+         WixUI_Minimal below sets ARPNOMODIFY itself, and setting it here too
+         fails the build (WIX0091, duplicate property). -->
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/walidboulanouar/freefall" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/walidboulanouar/freefall/issues" />
+    <Property Id="ARPPRODUCTICON" Value="OrbitAppIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Orbit" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Everything build-msi.ps1 staged: bin\, brain\, orbit.cmd, orbit-brain.cmd, LICENSE.txt. -->
+    <ComponentGroup Id="Staged" Directory="INSTALLFOLDER">
+      <Files Include="$(var.StageDir)\**" />
+    </ComponentGroup>
+
+    <Component Id="PathEntry" Directory="INSTALLFOLDER" Guid="19C7B3F8-D2DE-4CC0-B5E3-C8ACD773FE0E">
+      <Environment Id="OrbitPath" Name="PATH" Value="[INSTALLFOLDER]bin" Permanent="no" Part="last" Action="set" System="no" />
+    </Component>
+
+    <!-- Each Start menu shortcut's component needs a registry key path under
+         HKCU (ICE43), as in WiX's own Start menu example. -->
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="StartMenuEntry" Guid="924AE82A-A5A2-414B-8E7C-838056DEB5C2">
+        <Shortcut Id="OrbitStart"
+                  Name="Orbit"
+                  Description="Start the Orbit brain and give it tasks"
+                  Icon="OrbitAppIcon"
+                  Target="[INSTALLFOLDER]orbit.cmd"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Orbit" Name="StartMenuEntry" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="VoiceTestStartMenuEntry" Guid="7A08C3F2-4421-45B6-9647-E0C735930A54">
+        <Shortcut Id="OrbitVoiceTestStart"
+                  Name="Orbit Voice Check"
+                  Description="Test your microphone and speech recognition"
+                  Icon="OrbitAppIcon"
+                  Target="[INSTALLFOLDER]bin\OrbitVoiceTest.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Orbit" Name="VoiceTestStartMenuEntry" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Orbit" Level="1">
+      <ComponentGroupRef Id="Staged" />
+      <ComponentRef Id="PathEntry" />
+      <ComponentRef Id="StartMenuEntry" />
+      <ComponentRef Id="VoiceTestStartMenuEntry" />
+    </Feature>
+
+    <!-- License, progress and a last page. The last page names the folder,
+         set at run time so [INSTALLFOLDER] is the real one. -->
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+                 Value="Orbit is installed in [INSTALLFOLDER]. Start from the Start menu: Orbit or Orbit Voice Check."
+                 After="CostFinalize"
+                 Sequence="ui" />
+  </Package>
+</Wix>

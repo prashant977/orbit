@@ -1,11 +1,11 @@
 """What a Windows user sees after installing the MSI (public #920, #925).
 
 The v0.2.0 MSI had no setup screens and no Start menu entry: it copied files
-to Program Files and added bin\\ to PATH, so to a new user it looked like
+to a machine-wide folder and added bin\\ to PATH, so to a new user it looked like
 nothing happened. The installer now shows the license, its progress and a
-last page that names the install folder; a Start menu entry starts the brain
-and asks for tasks through a cmd launcher (no new program); and Apps and
-features lists Freefall. The CI and release msi jobs install the built MSI,
+last page that names the install folder; Start menu entries start the brain
+through a cmd launcher or open the voice check window; and Apps and features
+lists Orbit. The CI and release msi jobs install the built MSI,
 check all of that and remove it (check-msi.ps1). These tests read the files;
 the MSI is built and installed on Windows in CI.
 """
@@ -16,10 +16,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "clients/windows/packaging"
-WXS_TEXT = (PKG / "Freefall.wxs").read_text(encoding="utf-8")
+WXS_TEXT = (PKG / "Orbit.wxs").read_text(encoding="utf-8")
 SCRIPT = (PKG / "build-msi.ps1").read_text(encoding="utf-8")
-START = (PKG / "freefall.cmd").read_text(encoding="utf-8")
+START = (PKG / "orbit.cmd").read_text(encoding="utf-8")
 CHECK = (PKG / "check-msi.ps1").read_text(encoding="utf-8")
+VOICE_PROJECT = (ROOT / "clients/windows/voice-ui/OrbitVoiceTest.csproj").read_text(encoding="utf-8")
 WORKFLOWS = {
     name: (ROOT / ".github/workflows" / name).read_text(encoding="utf-8") for name in ("ci.yml", "release.yml")
 }
@@ -33,19 +34,25 @@ def wxs() -> ET.Element:
 
 def test_the_package_keeps_its_identity():
     pkg = wxs().find(f"{W}Package")
-    # The same upgrade code, so a new MSI upgrades the v0.2.0 one in place.
-    assert pkg.get("UpgradeCode") == "8CE23E8A-4ACA-422D-93C7-FC73103F1D20"
-    assert pkg.get("Scope") == "perMachine" and pkg.get("Name") == pkg.get("Manufacturer") == "Freefall"
+    # A distinct identity lets the Orbit fork coexist with Orbit.
+    assert pkg.get("UpgradeCode") == "8D6C5AB6-8F37-48D5-A26A-382165881EF5"
+    assert pkg.get("Scope") == "perUser" and pkg.get("Name") == pkg.get("Manufacturer") == "Orbit"
     assert pkg.find(f"{W}MajorUpgrade") is not None
+    icon = pkg.find(f"{W}Icon")
+    assert icon.get("Id") == "OrbitAppIcon" and icon.get("SourceFile") == "$(var.OrbitIcon)"
 
 
 def test_a_start_menu_entry_runs_the_launcher():
     pkg = wxs().find(f"{W}Package")
     menu = [d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder"]
     assert len(menu) == 1
-    (comp,) = menu[0].findall(f"{W}Component")
+    comp = next(
+        comp for comp in menu[0].findall(f"{W}Component")
+        if any(link.get("Name") == "Orbit" for link in comp.findall(f"{W}Shortcut"))
+    )
     (link,) = comp.findall(f"{W}Shortcut")
-    assert link.get("Name") == "Freefall" and link.get("Target") == "[INSTALLFOLDER]freefall.cmd"
+    assert link.get("Name") == "Orbit" and link.get("Target") == "[INSTALLFOLDER]orbit.cmd"
+    assert link.get("Icon") == "OrbitAppIcon"
     assert link.get("WorkingDirectory") == "INSTALLFOLDER"
     key = comp.find(f"{W}RegistryValue")
     assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"  # ICE43
@@ -53,7 +60,24 @@ def test_a_start_menu_entry_runs_the_launcher():
     assert comp.get("Id") in {r.get("Id") for r in feature.findall(f"{W}ComponentRef")}
 
 
-def test_the_installer_has_pages_and_says_where_freefall_went():
+def test_a_start_menu_voice_check_opens_the_gui():
+    pkg = wxs().find(f"{W}Package")
+    menu = next(d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder")
+    comp = next(
+        comp for comp in menu.findall(f"{W}Component")
+        if any(link.get("Name") == "Orbit Voice Check" for link in comp.findall(f"{W}Shortcut"))
+    )
+    (link,) = comp.findall(f"{W}Shortcut")
+    assert link.get("Name") == "Orbit Voice Check"
+    assert link.get("Target") == "[INSTALLFOLDER]bin\\OrbitVoiceTest.exe"
+    assert link.get("Icon") == "OrbitAppIcon"
+    key = comp.find(f"{W}RegistryValue")
+    assert key.get("KeyPath") == "yes" and key.get("Root") == "HKCU"
+    feature = pkg.find(f"{W}Feature")
+    assert comp.get("Id") in {r.get("Id") for r in feature.findall(f"{W}ComponentRef")}
+
+
+def test_the_installer_has_pages_and_says_where_orbit_went():
     pkg = wxs().find(f"{W}Package")
     assert pkg.find(f"{UI}WixUI").get("Id") == "WixUI_Minimal"
     rtf = [v for v in pkg.findall(f"{W}WixVariable") if v.get("Id") == "WixUILicenseRtf"]
@@ -70,16 +94,22 @@ def test_apps_and_features_lists_it_with_links_and_no_modify():
     props = {p.get("Id"): p.get("Value") for p in pkg.findall(f"{W}Property")}
     assert props["ARPURLINFOABOUT"].startswith("https://github.com/")
     assert props["ARPHELPLINK"].startswith("https://github.com/")
+    assert props["ARPPRODUCTICON"] == "OrbitAppIcon"
     # No Modify button: WixUI_Minimal sets ARPNOMODIFY=1 (and so must not be
     # set here, see below); check-msi.ps1 sees the result on Windows.
     assert pkg.find(f"{UI}WixUI").get("Id") == "WixUI_Minimal"
     assert "ARPNOMODIFY" in WIXUI_MINIMAL_502["Property"]
 
 
+def test_install_check_finds_the_apps_entry_in_either_registry_hive():
+    assert r'"HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"' in CHECK
+    assert r'"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*"' in CHECK
+
+
 # What <ui:WixUI Id="WixUI_Minimal"/> links in from the WiX 5.0.2 UI extension
 # (wixtoolset/wix tag v5.0.2, src/ext/UI/wixlib: WixUI_Minimal.wxs, Common.wxs,
 # Common_Platform.wxi for x64, and the dialogs they reference). A symbol defined
-# both there and in Freefall.wxs fails the link: public msi job on 3008523,
+# both there and in Orbit.wxs fails the link: public msi job on 3008523,
 # "WIX0091: Duplicate Property with identifier ARPNOMODIFY". Taken from the
 # sources by following UIRef, DialogRef, Publish and Show references; update it
 # when build-msi.ps1 moves to another WiX version.
@@ -129,7 +159,7 @@ WIXUI_MINIMAL_502 = {
 }
 
 
-def test_freefall_wxs_defines_nothing_wixui_minimal_defines():
+def test_orbit_wxs_defines_nothing_wixui_minimal_defines():
     assert f'[string] $WixVersion = "{WIXUI_MINIMAL_VERSION}"' in SCRIPT, "re-read the UI wixlib for the new WiX"
     ours = {kind: set() for kind in WIXUI_MINIMAL_502}
     for el in wxs().iter():
@@ -139,7 +169,7 @@ def test_freefall_wxs_defines_nothing_wixui_minimal_defines():
     # SetProperty is a custom action named Set<Id>; the property it sets is not defined.
     clashes = {kind: ours[kind] & WIXUI_MINIMAL_502[kind] for kind in ours}
     assert not any(clashes.values()), clashes
-    assert ours["Property"] == {"ARPURLINFOABOUT", "ARPHELPLINK"}, "the check sees our properties"
+    assert ours["Property"] == {"ARPURLINFOABOUT", "ARPHELPLINK", "ARPPRODUCTICON"}, "the check sees our properties"
 
 
 def test_the_build_pins_the_ui_extension_and_passes_the_license():
@@ -149,43 +179,57 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
     assert "{\\rtf1\\ansi" in SCRIPT and ".Replace('{', '\\{').Replace('}', '\\}')" in SCRIPT
 
 
-def test_no_new_program_ships_for_the_start_menu():
-    # The only program the build copies in is the client; cmd.exe runs the launchers.
+def test_build_publishes_the_voice_check_window():
     copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
-    assert copied == ["clients\\target\\release\\freefall-windows.exe"]
-    assert 'foreach ($Launcher in @("freefall.cmd", "freefall-brain.cmd", "bin\\freefall-brain.cmd"))' in SCRIPT
+    assert copied == ["clients\\target\\release\\orbit-windows.exe"]
+    assert 'voice-ui\\OrbitVoiceTest.csproj' in SCRIPT
+    assert "dotnet publish" in SCRIPT and "--self-contained true" in SCRIPT
+    assert "-p:PublishSingleFile=true" in SCRIPT
+    assert "-p:DebugType=None" in SCRIPT and "-p:DebugSymbols=false" in SCRIPT
+    assert '$PathMap = "-p:PathMap=$Root=orbit"' in SCRIPT
+    assert 'foreach ($Launcher in @("orbit.cmd", "orbit-brain.cmd", "bin\\orbit-brain.cmd"))' in SCRIPT
     assert '($Text -replace "`r?`n", "`r`n")' in SCRIPT, "launchers are written with CRLF"
 
 
-def test_freefall_brain_cmd_works_by_name_from_path():
-    """Public #1105: in a new CMD window, `freefall-brain.cmd` was "not
+def test_voice_check_uses_the_orbit_logo():
+    assert "<ApplicationIcon>orbit.ico</ApplicationIcon>" in VOICE_PROJECT
+    assert 'LogicalName="OrbitVoiceTest.orbit-logo.png"' in VOICE_PROJECT
+    assert (ROOT / "clients/windows/voice-ui/orbit-logo.svg").is_file()
+    assert (ROOT / "clients/windows/voice-ui/orbit-logo.png").is_file()
+    assert (ROOT / "clients/windows/voice-ui/orbit.ico").is_file()
+    assert '$OrbitIcon = Join-Path $Root "clients\\windows\\voice-ui\\orbit.ico"' in SCRIPT
+    assert '-d "OrbitIcon=$OrbitIcon"' in SCRIPT
+
+
+def test_orbit_brain_cmd_works_by_name_from_path():
+    """Public #1105: in a new CMD window, `orbit-brain.cmd` was "not
     recognized". The installer puts only bin\\ on PATH, and the brain launcher
-    sits one folder up. bin\\freefall-brain.cmd runs it, and the install check
+    sits one folder up. bin\\orbit-brain.cmd runs it, and the install check
     finds both commands on the new PATH and starts the brain by name."""
     envs = [e for e in wxs().iter(f"{W}Environment") if e.get("Name") == "PATH"]
     assert [e.get("Value") for e in envs] == ["[INSTALLFOLDER]bin"], "PATH gets bin\\ and nothing else"
-    # The machine PATH, taken away on uninstall (public #1131).
-    assert envs[0].get("System") == "yes" and envs[0].get("Permanent") == "no"
-    shim = (PKG / "bin" / "freefall-brain.cmd").read_text(encoding="utf-8")
+    # The user's PATH, taken away on uninstall (public #1131).
+    assert envs[0].get("System") == "no" and envs[0].get("Permanent") == "no"
+    shim = (PKG / "bin" / "orbit-brain.cmd").read_text(encoding="utf-8")
     assert shim.isascii()
     code = [ln.strip() for ln in shim.splitlines() if ln.strip() and not ln.strip().lower().startswith("rem")]
     # The real launcher, one folder up, with every argument (--port and the like).
-    assert code == ["@echo off", '"%~dp0..\\freefall-brain.cmd" %*']
-    brain = (PKG / "freefall-brain.cmd").read_text(encoding="utf-8")
+    assert code == ["@echo off", '"%~dp0..\\orbit-brain.cmd" %*']
+    brain = (PKG / "orbit-brain.cmd").read_text(encoding="utf-8")
     assert '"%~dp0brain\\python\\python.exe" -I -B -m' in brain, (
         "resolves from its own folder, wherever it is called from"
     )
     for needle in (
-        '"bin\\freefall-brain.cmd"',
-        '[Environment]::GetEnvironmentVariable("Path", "Machine")',
+        '"bin\\orbit-brain.cmd"',
+        '[Environment]::GetEnvironmentVariable("Path", "User")',
         "& where.exe $Name",
-        '@("freefall-brain.cmd", "freefall-windows.exe")',
-        'cmd.exe /d /c "freefall-brain.cmd --help"',
+        '@("orbit-brain.cmd", "orbit-windows.exe")',
+        'cmd.exe /d /c "orbit-brain.cmd --help"',
         "$env:Path = $OldPath",
-        # Public #1131: bin\ is on the machine PATH and gone after uninstall;
+        # Public #1131: bin\ is on the user's PATH and gone after uninstall;
         # by name, from a folder with no launcher, the installed copy answers.
-        "machine PATH is missing $BinDir",
-        "machine PATH still has $BinDir after uninstall",
+        "user PATH is missing $BinDir",
+        "user PATH still has $BinDir after uninstall",
         "Push-Location -LiteralPath $env:TEMP",
         "Pop-Location",
         "$Want = Join-Path $BinDir $Name",
@@ -207,7 +251,7 @@ def test_the_launcher_starts_the_brain_once_and_runs_tasks_in_dry_run():
     # Says plainly, before anything, that the Windows preview does not act yet.
     notice = START.index("It does not click or type yet.")
     assert notice < START.index('"%CLIENT%"') and "plans each task and shows what it would do" in START
-    assert 'start "Freefall brain" /min "%HERE%freefall-brain.cmd"' in body
+    assert 'start "Orbit brain" /min "%HERE%orbit-brain.cmd"' in body
     # A typed task stays text: delayed expansion, quotes dropped, one argument.
     assert "setlocal EnableDelayedExpansion" in body and 'set "TASK=!TASK:"=!"' in body
     assert '"!CLIENT!" --text "!TASK!"' in body
@@ -219,15 +263,18 @@ def test_ci_and_release_install_check_and_remove_the_msi():
         job = re.search(r"(?ms)^  msi:\n(.*?)(?=^  [\w-]+:\n|\Z)", text).group(1)
         assert job.index("build-msi.ps1") < job.index("check-msi.ps1"), name
     for needle in (
-        'DisplayName -ceq "Freefall"',
-        "Start Menu\\Programs\\Freefall.lnk",
-        'Join-Path $InstallDir "freefall.cmd"',
+        'DisplayName -ceq "Orbit"',
+        "Start Menu\\Programs\\Orbit.lnk",
+        "Start Menu\\Programs\\Orbit Voice Check.lnk",
+        'Join-Path $InstallDir "orbit.cmd"',
+        "bin\\OrbitVoiceTest.exe",
+        "$VoiceShortcut",
         "/qn",
         "/l*v",
         "-notin @(0, 3010, 1641)",
-        "still lists Freefall after uninstall",
+        "still lists Orbit after uninstall",
         "is still there after uninstall",
-        "import freefall.cli, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities",
+        "import orbit.cli, sounddevice, pywintypes, win32api, win32con, win32job, mcp.os.win32.utilities",
     ):
         assert needle in CHECK, needle
 

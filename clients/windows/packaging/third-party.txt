@@ -1,0 +1,12 @@
+Orbit is installed with these programs and models. Each keeps its own licence.
+
+Python 3.12 (PSF License): brain\python\LICENSE.txt
+Python packages: the .dist-info folders in brain\python\Lib\site-packages
+  (espeak-ng, used for pronunciation, is GPL-3.0: https://github.com/espeak-ng/espeak-ng)
+.NET 8 (MIT): https://github.com/dotnet/runtime
+OpenAI Codex CLI 0.178.0 (Apache-2.0): codex-LICENSE.txt and codex-NOTICE.txt
+Whisper small speech model (Apache-2.0 / MIT): https://huggingface.co/openai/whisper-small
+Kokoro-82M voice model (Apache-2.0): https://huggingface.co/hexgrad/Kokoro-82M
+
+Claude Code is not part of this package. The setup downloads it from
+Anthropic, and Anthropic's own terms apply to it: https://code.claude.com/docs/en/legal-and-compliance

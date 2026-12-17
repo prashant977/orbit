@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationIcon>orbit.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="orbit-logo.png" LogicalName="OrbitVoiceTest.orbit-logo.png" />
+    <EmbeddedResource Include="orbit.ico" LogicalName="OrbitVoiceTest.orbit.ico" />
+  </ItemGroup>
+</Project>

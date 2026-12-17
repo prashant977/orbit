@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from freefall.decide.base import Question
-from freefall.decide.local import LocalDecider, risk_level
+from orbit.decide.base import Question
+from orbit.decide.local import LocalDecider, risk_level
 
 
 def decide(*questions, text=""):
@@ -66,8 +66,17 @@ def test_score_question_uses_its_levels():
 def test_addressed_to_agent_follows_imperative_words():
     q = Question("addressed_to_agent", "predicate", "Is this for the agent?")
     assert decide(q, text="please open the browser")[0].probability == 0.85
-    assert decide(q, text="freefall, what is this")[0].probability == 0.85
+    assert decide(q, text="orbit, what is this")[0].probability == 0.85
     assert decide(q, text="nice weather today")[0].probability == 0.3
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["अर्बिट से हेलो", "अर्बित से हेलो", "अरबिट से हेलो", "अरबित से हेलो", "ऑर्बिट से हेलो", "ऑर्बित से हेलो"],
+)
+def test_addressed_to_agent_recognizes_hindi_orbit_transliterations(text):
+    q = Question("addressed_to_agent", "predicate", "Is this for the agent?")
+    assert decide(q, text=text)[0].probability == 0.85
 
 
 def test_other_predicates_have_fixed_answers():

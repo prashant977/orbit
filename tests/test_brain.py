@@ -1,17 +1,17 @@
 import asyncio
 from unittest.mock import patch
 
-from freefall.act.ax import AXElement
-from freefall.act.executor import Executor
-from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig, timing_table
-from freefall.capture.ring import FrameRing
-from freefall.clock import SessionClock
-from freefall.decide.fake import FakeDecider
-from freefall.providers.fake import FakeProvider
-from freefall.safety.gate import SafetyGate
-from freefall.safety.killswitch import KillSwitch
-from freefall.types import DisplayGeometry, Frame
+from orbit.act.ax import AXElement
+from orbit.act.executor import Executor
+from orbit.act.quartz import DryRunBackend
+from orbit.brain import Brain, BrainConfig, timing_table
+from orbit.capture.ring import FrameRing
+from orbit.clock import SessionClock
+from orbit.decide.fake import FakeDecider
+from orbit.providers.fake import FakeProvider
+from orbit.safety.gate import SafetyGate
+from orbit.safety.killswitch import KillSwitch
+from orbit.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
 
@@ -276,7 +276,7 @@ def test_step_done_timeout_does_not_report_success_or_repeat_an_action():
 
 
 def test_missing_step_done_probability_is_unverified():
-    from freefall.decide.base import Answer
+    from orbit.decide.base import Answer
 
     class NoProbability(FakeDecider):
         async def decide(self, questions, **kwargs):

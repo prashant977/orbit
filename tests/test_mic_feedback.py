@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from freefall import audio, cli
-from freefall.config import Config
-from freefall.decide import Answer
+from orbit import audio, cli
+from orbit.config import Config
+from orbit.decide import Answer
 
 SPEECH = "private speech"
 
@@ -58,6 +58,7 @@ def test_mic_reports_failure_before_retry_and_keeps_listening(monkeypatch, trans
         try:
             request = await cli._voice_start(args, cfg, SimpleNamespace(decide=decide), brain, log.append)
             assert request == "open notes" and finals == [request]
+            assert any("LISTENING NOW" in line for line in log)
             assert "private" not in "\n".join(log)
             first, second = snapshots[:2]
             assert first == second[:1]  # Warn before the next utterance arrives.
@@ -72,3 +73,25 @@ def test_mic_reports_failure_before_retry_and_keeps_listening(monkeypatch, trans
         assert closed.is_set()
 
     asyncio.run(asyncio.wait_for(run(), 3))
+
+
+def test_voice_file_explains_when_speech_was_not_addressed(monkeypatch):
+    async def recording(*_args, **_kwargs):
+        yield b"\x00\x20" * 4800, 16_000
+        yield bytes(16_000), 16_000
+
+    transcribe = AsyncMock(return_value=SPEECH)
+    decide = AsyncMock(return_value=judged(0.3))
+    monkeypatch.setattr(audio, "wav_chunks", recording)
+    monkeypatch.setattr(audio, "make_stt", lambda *_: SimpleNamespace(name="fake", transcribe=transcribe))
+    log = []
+    brain = SimpleNamespace()
+    args = SimpleNamespace(voice_file="recording.wav")
+    cfg = Config(stt="fake:test", partial_every_s=60)
+
+    async def go():
+        return await cli._voice_start(args, cfg, SimpleNamespace(decide=decide), brain, log.append)
+
+    assert asyncio.run(go()) is None
+    assert any("Processing this recording" in line for line in log)
+    assert any("I heard speech" in line and "Orbit, say hello" in line for line in log)

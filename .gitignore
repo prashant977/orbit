@@ -9,6 +9,10 @@ runs/
 .scratch/
 .tools/
 clients/windows/packaging/out/
+clients/windows/app/bin/
+clients/windows/app/obj/
+clients/windows/voice-ui/bin/
+clients/windows/voice-ui/obj/
 .DS_Store
 *.egg-info/
 build/
