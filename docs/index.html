@@ -1,152 +1,276 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<title>Orbit for Windows</title>
+<meta name="claude:search" content="Landing page for Orbit, an open-source voice assistant that operates Windows. Shows a live glowing orb with example requests to play, the features, a comparison table with other computer agents, privacy, and install steps. Dark navy page with pink and cyan light.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Orbit: the open-source alternative to OpenAI Skydive</title>
-<meta name="description" content="Orbit is a free, open-source (MIT) alternative to OpenAI Skydive for macOS. Talk to your computer and it sees the screen and clicks, types and scrolls in your apps, with any model: OpenAI, Anthropic, Gemini, OpenRouter or a local model.">
-<link rel="canonical" href="https://walidboulanouar.github.io/freefall/">
-<meta name="robots" content="index, follow">
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="Orbit">
-<meta property="og:title" content="Orbit: the open-source alternative to OpenAI Skydive">
-<meta property="og:description" content="Talk to your computer. Orbit sees the screen and acts in your apps. Free, MIT, any model, macOS 14+.">
-<meta property="og:url" content="https://walidboulanouar.github.io/freefall/">
-<meta property="og:image" content="https://walidboulanouar.github.io/freefall/og.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://walidboulanouar.github.io/freefall/og.png">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "SoftwareApplication",
-      "@id": "https://walidboulanouar.github.io/freefall/#app",
-      "name": "Orbit",
-      "description": "Open-source alternative to OpenAI Skydive. You talk to your computer and it sees the screen and acts (clicks, types, scrolls) in your apps. Works with OpenAI, Anthropic, Google Gemini, OpenRouter or a local model (Ollama, LM Studio).",
-      "url": "https://walidboulanouar.github.io/freefall/",
-      "sameAs": ["https://github.com/walidboulanouar/freefall"],
-      "downloadUrl": "https://github.com/walidboulanouar/freefall",
-      "applicationCategory": "UtilitiesApplication",
-      "operatingSystem": "macOS 14 or later (Apple silicon)",
-      "license": "https://opensource.org/licenses/MIT",
-      "isAccessibleForFree": true,
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "featureList": [
-        "Voice and text control of your Mac",
-        "Sees the screen and clicks, types and scrolls in your apps",
-        "Any model: OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama, LM Studio",
-        "Background mode: acts inside an app without moving your mouse pointer",
-        "MCP server so Claude Code, Codex and Cursor can drive it",
-        "Confirmation before sending messages, deleting, buying or paying, enforced in code on your Mac",
-        "Press Esc twice to stop everything",
-        "No telemetry"
-      ],
-      "dateModified": "2026-12-15"
-    },
-    {
-      "@type": "WebSite",
-      "@id": "https://walidboulanouar.github.io/freefall/#site",
-      "name": "Orbit",
-      "url": "https://walidboulanouar.github.io/freefall/"
-    }
-  ]
-}
-</script>
+<meta name="description" content="Orbit is an open-source voice assistant that operates Windows for you. Speech is recognized on your PC, and you choose the AI.">
+<meta property="og:title" content="Orbit: talk to your PC, it does the work">
+<meta property="og:description" content="Open-source voice control for Windows. Speech stays on your PC, and you choose the AI.">
+<meta property="og:image" content="og.png">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1425;--deep:#070d19;--field:#16213d;--ink:#f1f6ff;--soft:#b9c6da;--line:#2b3a5c;--pink:#ff8ad6;--cyan:#79d8f2;--amber:#ffb04a}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+img{max-width:100%}
+a{color:var(--cyan);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:6px}
+h1,h2,h3{font-weight:600;line-height:1.08;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,64px)}
+h2{font-size:clamp(30px,3.8vw,44px)}
+h3{font-size:22px;line-height:1.25;letter-spacing:-.01em}
+p{margin:0;max-width:62ch}
+.band{padding:clamp(52px,7vw,104px) max(5vw,20px)}
+.in{max-width:1180px;margin:auto}
+.lead{color:var(--soft);font-size:19px;margin-top:18px}
+nav{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap;padding:18px max(5vw,20px)}
+nav>*{max-width:none}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav a:hover{color:var(--cyan)}
+.name{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px;margin-right:auto}
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:24px;align-items:center;padding:8px max(5vw,20px) clamp(44px,6vw,84px);max-width:1380px;margin:auto}
+.go{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border-radius:25px;background:var(--ink);color:#0b1425;font-weight:600;text-decoration:none}
+.btn.alt{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px #5a6d96}
+.btn:hover{background:var(--cyan);color:#0b1425}
+.stage{position:relative;text-align:center}
+.ball{position:relative;width:min(100%,520px);aspect-ratio:1;margin:auto}
+.ball img,.ball canvas{position:absolute;inset:0;width:100%;height:100%}
+.ball.on img{visibility:hidden}
+#cap{min-height:82px;display:grid;place-items:center;margin:-26px auto 14px;position:relative}
+#cap span{background:#141620;box-shadow:inset 0 0 0 1px #4a5590;border-radius:16px;padding:11px 18px;max-width:430px;line-height:1.4}
+.try{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.try button{font:inherit;font-size:15px;color:var(--ink);background:var(--field);border:0;border-radius:22px;min-height:44px;padding:0 16px;cursor:pointer}
+.try button:hover{background:#22305a}
+.try button[aria-pressed=true]{background:var(--ink);color:#0b1425}
+.deep{background:var(--deep)}
+.speed{display:grid;grid-template-columns:1fr 1.3fr;gap:clamp(28px,5vw,72px);align-items:center}
+.bars div{margin-top:18px}
+.bars b{display:flex;justify-content:space-between;gap:12px;font-weight:500}
+.bars i{display:block;height:30px;border-radius:15px;margin-top:8px;background:#41507a}
+.bars .new i{background:linear-gradient(90deg,var(--cyan),var(--pink))}
+small{display:block;color:var(--soft);font-size:14px;line-height:1.5;margin-top:18px}
+.feat{display:grid;grid-template-columns:300px 1fr;gap:20px clamp(28px,5vw,72px);padding-top:34px;margin-top:34px;border-top:1px solid var(--line)}
+.feat dl{display:grid;grid-template-columns:1fr 1fr;gap:26px 40px;margin:0}
+dt{font-weight:600}
+dd{margin:4px 0 0;color:var(--soft)}
+.ai{background:linear-gradient(115deg,#f9a8dd,#a9b8ff 52%,#8fe0f5);color:#0b1425}
+.ai p{font-size:19px;margin-top:16px}
+.ai ul{list-style:none;display:flex;flex-wrap:wrap;gap:8px 34px;padding:0;margin:30px 0 0;font-size:clamp(22px,2.8vw,32px);font-weight:600;letter-spacing:-.01em}
+.wide{overflow-x:auto;margin-top:34px}
+table{border-collapse:collapse;width:100%;min-width:980px;font-size:15.5px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:14px 16px;border-bottom:1px solid var(--line)}
+thead th{vertical-align:bottom;font-size:16px}
+tbody th{font-weight:500;color:var(--soft);width:150px}
+td:nth-child(2),thead th:nth-child(2){background:var(--field);font-weight:500}
+thead th:nth-child(2){border-radius:16px 16px 0 0;font-size:20px;font-weight:600}
+tbody tr:last-child td:nth-child(2){border-radius:0 0 16px 16px}
+.ns{color:#8fa0bf}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:clamp(32px,6vw,88px)}
+.flow{list-style:none;padding:0;margin:26px 0 0}
+.flow li{padding:14px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:130px 1fr;gap:16px}
+.flow b{font-weight:600}
+.flow span{color:var(--soft)}
+.ask b{color:var(--amber)}
+pre{background:#03070f;border-radius:16px;padding:22px;overflow-x:auto;font:14.5px/1.7 "Cascadia Code",Consolas,monospace;margin:26px 0 0}
+pre em{font-style:normal;color:#8fa0bf}
+footer{display:flex;flex-wrap:wrap;gap:10px 28px;padding:30px max(5vw,20px);background:var(--deep);color:var(--soft);font-size:15px}
+footer span{margin-right:auto}
+@media(max-width:860px){.hero,.speed,.two,.feat{grid-template-columns:1fr}.ball{width:min(86%,380px)}nav .opt{display:none}}
+@media(max-width:560px){.feat dl{grid-template-columns:1fr}.flow li{grid-template-columns:1fr;gap:2px}
+table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18px 0;border-bottom:1px solid var(--line)}tbody th,td{display:block;width:auto;border:0;padding:5px 12px}tbody th{color:var(--ink);font-size:18px;font-weight:600;padding-left:0}td::before{content:attr(data-l) ": ";color:var(--soft);font-weight:400}td:nth-child(2){border-radius:10px;padding-block:9px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="./" aria-label="Orbit home">
-      <img class="light" src="assets/orbit-logo-light.png" alt="Orbit" width="107" height="24">
-      <img class="dark" src="assets/orbit-logo-dark.png" alt="Orbit" width="107" height="24">
-    </a>
-    <nav aria-label="Main">
-      <a href="orbit-vs-openai-skydive/">Vs OpenAI Skydive</a>
-      <a href="best-openai-skydive-alternatives/">Alternatives</a>
-      <a href="what-leaves-your-computer/">Privacy</a>
-      <a class="nav-gh" href="https://github.com/walidboulanouar/freefall">GitHub</a>
-    </nav>
+<nav>
+  <span class="name"><img src="favicon.png" alt="" width="34" height="34">Orbit</span>
+  <a class="opt" href="#features">Features</a><a class="opt" href="#compare">Compare</a><a class="opt" href="#privacy">Privacy</a><a class="opt" href="#install">Install</a>
+  <a href="https://github.com/prashant977/orbit">GitHub</a>
+</nav>
+
+<header class="hero">
+  <div>
+    <h1>Talk to your PC. It does the work.</h1>
+    <p class="lead">Orbit is an open-source voice assistant for Windows. Ask for something, and it looks at the screen, uses the mouse and keyboard, and tells you when it’s done.</p>
+    <div class="go"><a class="btn" href="#install">Install Orbit</a><a class="btn alt" href="#compare">See how it compares</a></div>
+    <small>Free under the MIT licence. Windows 10 and 11. Bring your own AI plan, key or local model.</small>
+  </div>
+  <div class="stage">
+    <div class="ball" id="ball"><img src="assets/orb.png" alt="The Orbit orb, a glass ball with pink and cyan light moving inside"><canvas id="orb" aria-hidden="true"></canvas></div>
+    <div id="cap" aria-live="polite"><span>“Hey Orbit, open my latest PDF”</span></div>
+    <div class="try" id="try" role="group" aria-label="Play an example request"></div>
   </div>
 </header>
 
-<main>
-  <section class="hero wrap">
-    <h1>The open-source alternative to OpenAI Skydive</h1>
-    <p class="lede">Talk to your Mac. Orbit sees the screen and clicks, types and scrolls in your apps, with any model you choose.</p>
-    <a class="btn" href="https://github.com/walidboulanouar/freefall">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
-      Star on GitHub
-    </a>
-    <p class="stars"><a href="https://github.com/walidboulanouar/freefall/stargazers">1,200+ GitHub stars in its first day</a>&nbsp;(as of 15 Dec 2026)</p>
-    <div class="hero-media">
-      <img src="assets/orbit-hook-talk-small.gif" alt="Orbit in motion: you say what you want, and the Orbit companion flies to the right spot on the screen and does it." width="600" height="600" loading="eager">
+<section class="band deep">
+  <div class="in speed">
+    <div><h2>It hears you in under a second</h2><p class="lead">Speech is recognized on your PC, starting in the pause as you finish talking. Everyday commands like “open Notepad” or “volume up” then run without any AI at all.</p></div>
+    <div class="bars">
+      <div class="new"><b><span>Orbit now</span><span>0.3 to 0.5 s</span></b><i style="width:13%"></i></div>
+      <div><b><span>Earlier speech model</span><span>2.6 to 4 s</span></b><i style="width:100%"></i></div>
+      <small>Time to turn a short spoken command into text, measured on a Core i5-11300H laptop with synthetic speech. Requests that need an AI take longer: about a second more before it answers or starts to act.</small>
     </div>
-  </section>
-
-  <section class="wrap">
-    <h2 id="install">Install</h2>
-    <p>You need macOS 14 or later on Apple silicon, the Command Line Tools and Python 3.11+ (or <a href="https://docs.astral.sh/uv/">uv</a>). Xcode is not needed.</p>
-<pre><code><span class="c"># 1. Command Line Tools, if you do not have them</span>
-xcode-select --install
-
-<span class="c"># 2. Get Orbit and build it (Python brain + Orbit.app)</span>
-git clone https://github.com/walidboulanouar/freefall
-cd orbit
-make app
-
-<span class="c"># 3. Open it</span>
-open app/build/Orbit.app</code></pre>
-    <p>Onboarding asks for three macOS permissions, lets you pick a model and paste its key (saved in your login Keychain), then runs a dry run that shows where it would click and clicks nothing. No key yet? Pick <b>Demo</b>, a scripted model that needs no key and no network.</p>
-
-    <h2>Why Orbit</h2>
-    <ul>
-      <li><b>Any model.</b> OpenAI, Anthropic, Google Gemini, OpenRouter, or a local model with Ollama or LM Studio. OpenAI Skydive works only with OpenAI's model.</li>
-      <li><b>Free.</b> MIT licensed. You pay only your own model API usage, or nothing with a local model. Skydive needs a ChatGPT Pro plan ($100+ a month) or a Business Premium seat.</li>
-      <li><b>Background mode.</b> Acts inside an app without moving your mouse pointer, so you keep working.</li>
-      <li><b>Safety checks in code.</b> A confirmation before sending messages, deleting, buying or paying is enforced on your Mac, not left to the model. Press Esc twice to stop everything.</li>
-      <li><b>You know what it sends.</b> Orbit shows what it sends and to which model, you can limit capture to the one app you pick, and there is no telemetry. <a href="what-leaves-your-computer/">What leaves your computer</a>.</li>
-      <li><b>Other agents can drive it.</b> An MCP server lets Claude Code, Codex and Cursor use it.</li>
-      <li><b>Tested.</b> Over 300 automated tests; dependencies pinned to exact versions.</li>
-    </ul>
-
-    <h2>Since launch</h2>
-    <p class="muted small">As of 15 Dec 2026.</p>
-    <ul class="facts">
-      <li><b>1,200+ stars</b>on GitHub in its first day</li>
-      <li><b>190+ forks</b>in its first day</li>
-      <li><b>50+ pull requests</b>from the community</li>
-      <li><b>330,000+ views</b>on the launch post on X</li>
-    </ul>
-    <p>Orbit was built in about 30 minutes on launch night, using Skydive itself. It runs on macOS 14 or later on Apple silicon today; Windows and Linux are in preview (<a href="https://github.com/walidboulanouar/freefall/releases">releases</a>).</p>
-
-    <h2>Read next</h2>
-    <ul class="links">
-      <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Verdict, comparison table and FAQ, dated 15 Dec 2026.</span></li>
-      <li><a href="orbit-vs-openai-skydive/">Orbit vs OpenAI Skydive</a><br><span class="muted small">Models, price, platforms, region limits and safety, side by side.</span></li>
-      <li><a href="orbit-vs-opensky/">Orbit vs Opensky</a><br><span class="muted small">The two open-source OpenAI Skydive alternatives, compared.</span></li>
-      <li><a href="openai-skydive-alternative-windows/">OpenAI Skydive alternative for Windows</a> and <a href="openai-skydive-alternative-linux/">for Linux</a><br><span class="muted small">What runs there today. Orbit runs on macOS, with Windows and Linux in preview.</span></li>
-      <li><a href="openai-skydive-alternative-france-eu/">OpenAI Skydive alternative in France and the EU</a><br><span class="muted small">No Business Premium seat needed, and data can stay on your Mac.</span></li>
-      <li><a href="what-leaves-your-computer/">What leaves your computer</a><br><span class="muted small">Frames, audio and accessibility text, per provider.</span></li>
-    </ul>
-
-    <div class="cta">
-      <p>If Orbit is useful to you, star it on GitHub. It helps other people find it.</p>
-      <a class="btn" href="https://github.com/walidboulanouar/freefall">Star on GitHub</a>
-    </div>
-  </section>
-</main>
-
-<footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="orbit-vs-openai-skydive/">Orbit vs OpenAI Skydive</a> · <a href="orbit-vs-opensky/">Orbit vs Opensky</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
-  <div class="wrap">
-    <span>Orbit is open source under the MIT license. Not affiliated with OpenAI.</span>
-    <span><a href="https://github.com/walidboulanouar/freefall">GitHub</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>
   </div>
-</footer>
+</section>
+
+<section class="band" id="features">
+  <div class="in">
+    <h2>What Orbit can do</h2>
+    <div class="feat"><h3>Talk naturally</h3><dl>
+      <div><dt>Your wake word</dt><dd>Say “Hey Orbit”, pick another word, or hold Ctrl+Shift+Space. Typing works too.</dd></div>
+      <div><dt>Conversation</dt><dd>Carry on for 90 seconds after each request without the wake word.</dd></div>
+      <div><dt>Interrupt any time</dt><dd>“Stop”, “wait”, or “Orbit, make it blue instead”, even while it is talking.</dd></div>
+      <div><dt>A natural voice</dt><dd>Eight voices that run on your PC. English and Hindi.</dd></div>
+    </dl></div>
+    <div class="feat"><h3>Get things done</h3><dl>
+      <div><dt>Any app</dt><dd>It sees the screen and clicks, types, drags and scrolls as you would.</dd></div>
+      <div><dt>Files</dt><dd>Find, open, read, copy, move, rename or recycle. It never overwrites a file.</dd></div>
+      <div><dt>Windows settings</dt><dd>Volume, brightness, dark mode, wallpaper, lock, sleep, and any Settings page.</dd></div>
+      <div><dt>Show me</dt><dd>Ask where to click and it marks the spot without touching anything.</dd></div>
+    </dl></div>
+    <div class="feat"><h3>Remember you</h3><dl>
+      <div><dt>Facts and preferences</dt><dd>“Remember that I like short answers” still holds after a restart.</dd></div>
+      <div><dt>Words it mishears</dt><dd>“When I say X, I mean Y.” It gets that word right from then on.</dd></div>
+      <div><dt>Words it says wrong</dt><dd>“Say Jaipur like Jye-poor” corrects its own pronunciation.</dd></div>
+      <div><dt>Rules for one app</dt><dd>“Remember for Outlook: sign with my name.”</dd></div>
+    </dl></div>
+    <div class="feat"><h3>Leave you in control</h3><dl>
+      <div><dt>Asks first</dt><dd>Sending, deleting and paying wait for your Allow. No answer means no.</dd></div>
+      <div><dt>Esc twice stops it</dt><dd>So does saying “stop”, or using the mouse or keyboard yourself.</dd></div>
+      <div><dt>Practice mode</dt><dd>See what it would do before you let it touch anything.</dd></div>
+      <div><dt>Full access, if you choose</dt><dd>Turns the questions off. It is off by default, because Orbit can mishear you.</dd></div>
+    </dl></div>
+  </div>
+</section>
+
+<section class="band ai">
+  <div class="in"><h2>Use the AI you already have</h2><p>Sign in with a Claude or ChatGPT plan, paste a key, or keep everything on your PC with Ollama.</p>
+  <ul><li>Claude</li><li>ChatGPT</li><li>Gemini</li><li>DeepSeek</li><li>OpenRouter</li><li>OpenAI API</li><li>Ollama</li></ul></div>
+</section>
+
+<section class="band" id="compare">
+  <div class="in">
+    <h2>How it compares</h2>
+    <p class="lead">Checked on 17 December 2026 against each product’s own page. “Not stated” means that page doesn’t say, not that the answer is no.</p>
+    <div class="wide" tabindex="0" role="region" aria-label="Comparison table"><table id="cmp"><thead></thead><tbody></tbody></table></div>
+    <p class="lead">Choose something else if you use a Mac (Skydive or Claude), want a polished product with support, or need dependable hands-free control offline (Voice Access).</p>
+  </div>
+</section>
+
+<section class="band deep" id="privacy">
+  <div class="in two">
+    <div><h2>What happens to a request</h2><ul class="flow">
+      <li><b>You speak</b><span>Your voice becomes text on your PC. The audio isn’t sent anywhere.</span></li>
+      <li><b>Orbit decides</b><span>A built-in command runs right away. Anything else goes to the AI you chose.</span></li>
+      <li class="ask"><b>It checks</b><span>Risky steps turn the orb amber and wait for you.</span></li>
+      <li><b>It acts</b><span>Then it looks at the screen again to see whether that worked.</span></li>
+    </ul></div>
+    <div><h2>What leaves your PC</h2><ul class="flow">
+      <li><b>Sent</b><span>Your request, recent conversation, remembered facts, and a screenshot when the screen matters. They go to the AI you chose.</span></li>
+      <li><b>Kept here</b><span>Your voice, the memory file and the activity log. Keys stay in Windows Credential Manager.</span></li>
+      <li><b>Telemetry</b><span>None.</span></li>
+      <li><b>Fully local</b><span>With Ollama, requests and screenshots stay on your PC too.</span></li>
+    </ul></div>
+  </div>
+</section>
+
+<section class="band" id="install">
+  <div class="in">
+    <h2>Install from source</h2>
+    <p class="lead">There’s no ready-made download yet. You need <a href="https://www.python.org/downloads/">Python 3.12</a>, the <a href="https://dotnet.microsoft.com/download/dotnet/8.0">.NET 8 SDK</a> and about 1.3 GB for the speech models.</p>
+<pre tabindex="0"><code>git clone https://github.com/prashant977/orbit.git
+cd orbit
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[voice,local-stt,natural-voice]"
+.venv\Scripts\orbit speech-model install parakeet:v3    <em># English, fast</em>
+.venv\Scripts\orbit speech-model install whisper:small  <em># Hindi and others</em>
+.venv\Scripts\python -m orbit.audio.tts                 <em># the natural voice</em>
+clients\windows\orbit-app.cmd</code></pre>
+    <small>Orbit is early: it has been developed on one Windows 11 laptop, and ChatGPT, Gemini and DeepSeek have so far been tested only with stand-ins. Start in practice mode.</small>
+  </div>
+</section>
+
+<footer><span>Orbit, MIT licensed</span><a href="https://github.com/prashant977/orbit#readme">README</a><a href="https://github.com/prashant977/orbit/blob/main/docs/reference.md">Reference</a><a href="https://github.com/prashant977/orbit/blob/main/LICENSE">Licence</a></footer>
+
+<script>
+{
+const N='Not stated';
+const heads=[['Orbit'],['OpenAI Skydive','https://openai.com/index/meet-skydive/'],['Claude computer use','https://support.claude.com/en/articles/14128542-let-claude-use-your-computer'],['Windows Copilot Actions','https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features'],['Windows Voice Access','https://support.microsoft.com/en-us/accessibility/windows/voice-access/set-up-voice-access']];
+const rows=[
+['Runs on','Windows 10, 11','macOS; Windows “soon”','macOS, Windows','Windows 11','Windows 11'],
+['Who can use it','Anyone, with a supported AI plan, key or local model','ChatGPT Pro (not in the EEA, UK or Switzerland) or Business Premium','Claude Pro, Max, Ultra; beta on Team and Enterprise','Windows Insiders, preview','Everyone on 22H2 or later'],
+['Open source','Yes, MIT','No','No','No','No'],
+['Choice of AI','Claude, ChatGPT, Gemini, DeepSeek, OpenRouter, Ollama','OpenAI’s GPT-6 family','Claude',N,'Spoken command list'],
+['Plans several steps','Yes','Yes','Yes','Yes','No, command by command'],
+['Voice','Yes, with your own wake word','Yes; wake word not stated',N,N,'Yes, with a wake phrase'],
+['Speech recognized on your PC','Yes','No, audio goes to the model',N,N,'Yes'],
+['Asks before risky steps','Yes; you can turn it off','Yes, pauses a few seconds','Yes, and per app','Yes',N],
+['Remembers between sessions','Yes, in a file on your PC',N,'Yes, for Cowork in the cloud',N,N],
+['Maturity','Early; a personal project','Released 14 December 2026','Released','Experimental, off by default','Released']];
+const cmp=document.getElementById('cmp');
+cmp.tHead.innerHTML='<tr><td></td>'+heads.map(([n,u])=>`<th scope="col">${u?`<a href="${u}">${n}</a>`:n}</th>`).join('')+'</tr>';
+cmp.tBodies[0].innerHTML=rows.map(([h,...c])=>`<tr><th scope="row">${h}</th>${c.map((t,i)=>`<td data-l="${heads[i][0]}"${t===N?' class="ns"':''}>${t}</td>`).join('')}</tr>`).join('');
+
+// state: [speed, energy, warm, voice]
+const ST={idle:[.35,.25,0,0],listen:[.9,.55,0,.45],think:[2.4,.75,0,0],act:[1.7,.65,0,0],ask:[.8,.6,1,0],speak:[1.1,.6,0,.25]};
+const plays=[
+['Open a file',[['listen','“Hey Orbit, open my latest PDF”'],['think','Looking in Downloads…'],['act','Opening it'],['speak','Here’s your latest PDF.']]],
+['Send a message',[['listen','“Orbit, tell Asha I’m running late”'],['act','Writing the message…'],['ask','Send this message? Allow or Don’t'],['speak','Sent.']]],
+['Teach it',[['listen','“Remember that I like short answers”'],['think','Saving that…'],['speak','Got it. Short it is.']]],
+['Ask the time',[['listen','“What time is it?”'],['speak','It’s '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'.']]]];
+let goal=ST.listen,timer;
+const cap=document.querySelector('#cap span'),box=document.getElementById('try');
+box.innerHTML=plays.map(([n],i)=>`<button type="button" id="play${i}" aria-pressed="false">${n}</button>`).join('');
+const btns=[...box.children];
+const play=(i)=>{clearTimeout(timer);btns.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));let k=0;
+  const step=()=>{const [s,t]=plays[i][1][k++];goal=ST[s];cap.textContent=t;wake();
+    timer=setTimeout(k<plays[i][1].length?step:()=>{goal=ST.idle;btns[i].setAttribute('aria-pressed','false');wake()},k<plays[i][1].length?2100:4200)};step()};
+btns.forEach((b,i)=>b.onclick=()=>play(i));
+
+// The app's own orb (clients/windows/app/OrbForm.cs), as a shader.
+const cv=document.getElementById('orb'),gl=cv.getContext('webgl',{premultipliedAlpha:true,alpha:true});
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+let wake=()=>{};
+const FS=`precision highp float;uniform vec2 z;uniform float t,e,w,v;
+void main(){vec2 p=(gl_FragCoord.xy*2./z-1.)*vec2(1.77,-1.77)+.0013;float M=1.75,d=length(p),a=atan(p.y,p.x);
+float g=1.+(.012+.07*v)*(sin(a*3.+t*2.1)+sin(a*5.-t*2.9)*.6),q=d/g,c=clamp((1.-q)*z.x/5.+.5,0.,1.);
+float f=clamp((M-d)/(M-1.),0.,1.),h=exp(-max(0.,q-1.)*5.5)*f*f*(.1+.55*e),hx=.5+.5*sin(a+t*1.3),hy=.5+.5*sin(a*2.-t);
+vec4 o=vec4(h*(.35+.65*hx),h*(.35+.3*hy),h,h);
+if(c>0.){vec2 n=p*(min(q,.9999)/max(d,1e-4));float nz=sqrt(max(0.,1.-dot(n,n)));vec3 k=vec3(.02,.02,.07);float S=sin(t*.6),C=cos(t*.6);
+for(int l=0;l<3;l++){float L=float(l);vec3 m=vec3(n,nz)*(1.-.27*L);float ca=l==1?C:S,sa=l==1?-S:C;float x=m.x*ca+m.z*sa,Z=-m.x*sa+m.z*ca,y=m.y;
+for(int i=0;i<2;i++){x+=.55*sin(y*2.3+t*1.1+L*2.1);y+=.55*sin(Z*2.1-t*.9+float(i));Z+=.45*sin(x*2.+t*.7);}
+float b=exp(-abs(sin(x*1.5+y*1.2+L))*(4.2-2.*e)),H=.5+.5*sin(Z*1.4+L*1.7+t*.5),J=.5+.5*sin(y*1.8-t*.4),G=b*(.45+.9*e)*(l==0?.95:.8);
+k+=G*vec3(.1+1.05*H*H+.25*J,.75*(1.-H)+.3*H*J+.08,1.1-.45*H*J);}
+vec3 N=vec3(n,nz);float s=.55+.6*max(0.,dot(N,vec3(-.45,-.65,.61))),r=pow(1.-nz,2.6),u=pow(max(0.,dot(N,vec3(-.4,-.62,.675))),60.)*.95,lo=pow(max(0.,dot(N,vec3(.5,.7,.51))),22.)*.22;
+k=k*s+r*vec3(.35+.5*hx,.5+.2*hy,1.)+u+lo*vec3(.8,.9,1.);k=1.-exp(-1.45*k);o=mix(o,vec4(k,1.),c);}
+float l=dot(o.rgb,vec3(.3,.5,.4));o.rgb=mix(o.rgb,l*vec3(1.45,.85,.25),w);gl_FragColor=clamp(o,0.,1.);gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(gl_FragColor.a));}`;
+if(gl){
+  const sh=(k,s)=>{const o=gl.createShader(k);gl.shaderSource(o,s);gl.compileShader(o);return o};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);
+  if(gl.getProgramParameter(pr,gl.LINK_STATUS)){
+    gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const at=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(at);gl.vertexAttribPointer(at,2,gl.FLOAT,false,0,0);
+    const U=Object.fromEntries(['z','t','e','w','v'].map(n=>[n,gl.getUniformLocation(pr,n)]));
+    let now=[...goal],T=7.4,last=0,seen=true,raf=0;
+    const draw=(ms)=>{raf=0;const dt=Math.min(.1,(ms-last)/1000||0);last=ms;
+      const m=still.matches?1:1-Math.exp(-dt*5);now=now.map((x,i)=>x+(goal[i]-x)*m);
+      const vo=still.matches?0:now[3]*(.55+.45*Math.sin(ms/170)*Math.sin(ms/410));if(!still.matches)T+=dt*now[0]*(1+vo);
+      const px=Math.min(720,Math.round(cv.clientWidth*Math.min(devicePixelRatio||1,1.5)));if(cv.width!==px){cv.width=cv.height=px;gl.viewport(0,0,px,px)}
+      gl.uniform2f(U.z,px,px);gl.uniform1f(U.t,T);gl.uniform1f(U.e,now[1]+vo*.6);gl.uniform1f(U.w,now[2]);gl.uniform1f(U.v,vo);
+      gl.drawArrays(gl.TRIANGLES,0,3);if(!still.matches&&seen)raf=requestAnimationFrame(draw)};
+    wake=()=>{if(!raf)raf=requestAnimationFrame(draw)};
+    document.getElementById('ball').classList.add('on');
+    const io=new IntersectionObserver(([x])=>{seen=x.isIntersecting;if(seen)wake()});io.observe(cv);wake();
+  }
+}
+}
+</script>
 </body>
 </html>

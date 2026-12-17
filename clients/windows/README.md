@@ -1,8 +1,6 @@
 # Orbit for Windows
 
-Orbit is a Windows-focused, MIT-licensed personal fork of
-[Freefall](https://github.com/walidboulanouar/freefall). The shared brain,
-Python package, and environment variables use Orbit names.
+Orbit is MIT licensed. The [project README](../../README.md) has the overview.
 
 The Windows client: the shared Rust core (`../core`) plus real Windows
 backends. One binary, `orbit-windows`, talks to the brain over the loopback
@@ -73,7 +71,7 @@ with it: see "Everything else" below.
 
 `clients\windows\orbit-app.cmd` builds and starts the desktop app from a source
 checkout (needs the .NET 8 SDK, a `.venv` with the `voice` and `local-stt`
-extras, and `orbit speech-model install whisper:small`). It shows an animated
+extras, and `orbit speech-model install` for `parakeet:v3` and `whisper:small`). It shows an animated
 orb above the clock and an icon in the tray.
 
 - **The orb.** Tap it to talk, double tap to open the panel, drag to move it,

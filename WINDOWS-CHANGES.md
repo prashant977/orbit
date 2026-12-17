@@ -1,8 +1,6 @@
-# Orbit Windows and rebrand changes
+# What changed in Orbit for Windows
 
-Orbit is a personal-use fork of the MIT-licensed upstream project at
-`https://github.com/walidboulanouar/freefall.git`. The upstream license and
-attribution are retained; this checkout does not claim ownership of upstream.
+Orbit includes MIT-licensed code; the copyright notices are in `LICENSE`.
 
 ## Changes made
 
@@ -94,6 +92,12 @@ attribution are retained; this checkout does not claim ownership of upstream.
   default; hard denials, Esc twice and "stop" still work.
 - Not tried: these through the app with a real microphone.
 
+### Logo, README and website
+
+- The logo and app icon are the app's own orb. New README, landing page
+  (`docs/index.html`) and `docs/reference.md`.
+- Updates are looked for in this project's own repository.
+
 ## Still outstanding
 
 This section predates the Windows app above and the .NET and Rust toolchains
@@ -122,7 +126,7 @@ yet; restart Claude Desktop to load the new server entry.
 - Renamed the Python package, distribution, command, environment variables,
   configuration paths, MCP tools, Windows executable, fixture, MSI, install
   directory, Start menu entry, launchers, and related source paths to Orbit.
-- The MSI uses a new product identity so it can coexist with an upstream
+- The MSI uses a new product identity so it can coexist with an earlier
   installation.
 - The repository remains an MIT-licensed personal fork. Its `origin` is the
   owner's own repository, and `upstream` is the original project (fetch only).
