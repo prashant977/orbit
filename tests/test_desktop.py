@@ -513,6 +513,7 @@ def test_wait_puts_a_task_aside_and_continue_takes_it_up(monkeypatch):
         ran.append(text)
 
     e.stop, e._act, e.has_model = stop, act, lambda: True
+    monkeypatch.setattr("orbit.act.open_win.foreground", lambda: 0)
 
     async def go():
         await e.request("write a poem in Notepad")
