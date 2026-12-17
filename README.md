@@ -17,7 +17,7 @@ Orbit is an open-source voice assistant that operates Windows for you. Say "Hey 
 
 ![The Orbit orb in five states: idle, listening, thinking, asking you in amber, and speaking](assets/orbit-states.png)
 
-[Features](#features) · [Compare](#how-it-compares) · [Install](#install) · [Privacy](#what-leaves-your-pc) · [Safety](#safety) · [Reference](docs/reference.md)
+[Website](https://prashant977.github.io/orbit/) · [Features](#features) · [Compare](#how-it-compares) · [Install](#install) · [Privacy](#what-leaves-your-pc) · [Safety](#safety) · [Reference](docs/reference.md)
 
 ## Features
 
