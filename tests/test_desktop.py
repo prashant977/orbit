@@ -93,7 +93,9 @@ def test_confirmation(monkeypatch, answer, moved, expected):
     async def go():
         e, events = engine(live=True)
         e.loop = asyncio.get_running_loop()
-        ask = asyncio.create_task(e._ask(SimpleNamespace(verb="press", raw="press return", args={}), SimpleNamespace(reason="may send")))
+        ask = asyncio.create_task(
+            e._ask(SimpleNamespace(verb="press", raw="press return", args={}), SimpleNamespace(reason="may send"))
+        )
         await asyncio.sleep(0)
         await e.handle({"cmd": "confirm", "id": 99, "yes": True})  # an old prompt's answer
         assert not ask.done()
@@ -107,7 +109,16 @@ def test_confirmation(monkeypatch, answer, moved, expected):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32")
 class TestOpen:
-    APPS = ["Notepad", "Google Chrome", "Word", "WordPad", "Visual Studio Code", "PowerPoint", "Uninstall Foo", "Foo Player"]
+    APPS = [
+        "Notepad",
+        "Google Chrome",
+        "Word",
+        "WordPad",
+        "Visual Studio Code",
+        "PowerPoint",
+        "Uninstall Foo",
+        "Foo Player",
+    ]
 
     @pytest.mark.parametrize(
         "said, app",
@@ -323,7 +334,9 @@ def test_change_voice_is_the_apps_to_do(said):
     assert events == [("change_voice", {})]
 
 
-@pytest.mark.parametrize("said, quits", [("Turn off yourself.", True), ("Close Orbit", True), ("turn off the music", False)])
+@pytest.mark.parametrize(
+    "said, quits", [("Turn off yourself.", True), ("Close Orbit", True), ("turn off the music", False)]
+)
 def test_quit_means_orbit_only(said, quits):
     from orbit.desktop import _QUIT
 
@@ -434,11 +447,19 @@ def test_rest_is_idle_until_the_wake_word(monkeypatch, word):
 
 
 def test_rest_needs_the_word_orbit_even_when_anything_is_a_request(monkeypatch):
-    _, _, ran = listener(monkeypatch, ["rest", "open the window settings", "Orbit, open Chrome"], wake="*", hands_wanted=True, resting=True)
+    _, _, ran = listener(
+        monkeypatch,
+        ["rest", "open the window settings", "Orbit, open Chrome"],
+        wake="*",
+        hands_wanted=True,
+        resting=True,
+    )
     assert ran == ["open Chrome"]
 
 
-@pytest.mark.parametrize("said", ["wait for the download to finish then open it", "pause", "rest of the page please", "sleep the computer"])
+@pytest.mark.parametrize(
+    "said", ["wait for the download to finish then open it", "pause", "rest of the page please", "sleep the computer"]
+)
 def test_a_longer_sentence_is_a_request(said):
     assert not desktop._REST.fullmatch(said)
 
@@ -463,7 +484,12 @@ class Echo:
 )
 def test_the_user_can_talk_over_a_reply(monkeypatch, heard, requests, cut):
     e, _, ran = listener(
-        monkeypatch, heard, hands_wanted=True, _speaking=True, _echo=Echo(), _reading="It is sunny, with a light breeze."
+        monkeypatch,
+        heard,
+        hands_wanted=True,
+        _speaking=True,
+        _echo=Echo(),
+        _reading="It is sunny, with a light breeze.",
     )
     assert ran == requests and e._hush.is_set() is cut
     assert e.resting is (heard == ["wait"])
@@ -537,3 +563,45 @@ def test_handsfree_transcribes_in_the_pause_that_ends_a_sentence(pause_then_more
     # Started in the pause; talking on throws that one away and makes another.
     assert len(lengths) == (2 if pause_then_more else 1)
     assert lengths == sorted(lengths)
+
+
+def test_a_missing_speech_model_is_downloaded_while_typing_works(monkeypatch):
+    from orbit.audio import local_speech
+
+    here, events, tries = [], [], []
+
+    def install(spec, progress):
+        tries.append(spec)
+        if len(tries) == 1:
+            raise local_speech.LocalSpeechError("offline")
+        progress(0.5)
+        here.append(spec)
+
+    async def nothing(*_):
+        pass
+
+    class Stt(local_speech.LocalTranscription):
+        def __init__(self):
+            pass
+
+        warm = nothing
+
+    monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
+    monkeypatch.setattr(local_speech, "python_supported", lambda: True)
+    monkeypatch.setattr(local_speech, "installed", lambda spec: spec in here)
+    monkeypatch.setattr(local_speech, "install", install)
+    monkeypatch.setattr("orbit.audio.make_stt", lambda spec, cfg: Stt())
+    monkeypatch.setattr("orbit.audio.stt.missing_key", lambda stt: False)
+
+    async def go():
+        cfg = SimpleNamespace(stt="whisper:small", provider="fake:demo", stt_language="hi")
+        engine = Engine(cfg, live=False, emit=lambda event, **f: events.append((event, f)))
+        engine.loop = asyncio.get_running_loop()
+        engine._start_agent = engine._start_tts = nothing
+        monkeypatch.setattr(desktop.asyncio, "sleep", nothing)
+        await engine._warm()
+
+    asyncio.run(go())
+    assert [f["voice"] for e, f in events if e == "ready"] == [False, True]
+    assert tries == ["whisper:small"] * 2 and ("loading", {"text": "Downloading speech: 50%"}) in events
+    assert not [f for e, f in events if e == "error"]

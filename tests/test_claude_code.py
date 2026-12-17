@@ -68,7 +68,12 @@ def test_no_key_reaches_claude_code():
         "CLAUDECODE": "1",
         "CLAUDE_CONFIG_DIR": "c",
     }
-    assert cc.child_env(env) == {"Path": "x", "CLAUDE_CONFIG_DIR": "c", "DISABLE_AUTOUPDATER": "1", "MCP_TOOL_TIMEOUT": "600000"}
+    assert cc.child_env(env) == {
+        "Path": "x",
+        "CLAUDE_CONFIG_DIR": "c",
+        "DISABLE_AUTOUPDATER": "1",
+        "MCP_TOOL_TIMEOUT": "600000",
+    }
 
 
 def test_a_session_with_other_tools_or_a_key_is_refused():
@@ -98,7 +103,12 @@ def test_tool_server_needs_its_token_and_a_running_request():
         server = cc.ToolServer()
         await server.start()
         url = f"http://127.0.0.1:{server.port}/mcp"
-        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "act", "arguments": {"lines": ["click 1 2"]}}}
+        call = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "act", "arguments": {"lines": ["click 1 2"]}},
+        }
         headers = {"Accept": "application/json, text/event-stream"}
         auth = {**headers, "Authorization": f"Bearer {server.token}"}
         try:
@@ -117,7 +127,10 @@ def test_tool_server_needs_its_token_and_a_running_request():
 
 @pytest.mark.parametrize(
     "result, expected",
-    [({"result": "Opened it."}, "Opened it."), ({"is_error": True, "result": "usage limit reached"}, cc.ClaudeCodeError)],
+    [
+        ({"result": "Opened it."}, "Opened it."),
+        ({"is_error": True, "result": "usage limit reached"}, cc.ClaudeCodeError),
+    ],
 )
 def test_request_through_a_stand_in_program(monkeypatch, tmp_path, result, expected):
     script = tmp_path / "claude.py"
@@ -126,7 +139,9 @@ def test_request_through_a_stand_in_program(monkeypatch, tmp_path, result, expec
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "On it."}]}},
         {"type": "result", **result},
     ]
-    script.write_text(f"import sys\nsys.stdin.readline()\nfor e in {[json.dumps(e) for e in events]!r}: print(e, flush=True)\n")
+    script.write_text(
+        f"import sys\nsys.stdin.readline()\nfor e in {[json.dumps(e) for e in events]!r}: print(e, flush=True)\n"
+    )
     claude = cc.ClaudeCode("unused")
     claude._dir = str(tmp_path / "work")
     (tmp_path / "work").mkdir()

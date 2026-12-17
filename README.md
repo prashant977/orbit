@@ -82,7 +82,15 @@ Checked on 17 December 2026 against each product's own page, linked in the headi
 
 ## Install
 
-There is no ready-made download yet. Orbit runs from its source on Windows 10 (2004 or later) or Windows 11, with [Python 3.12](https://www.python.org/downloads/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+**Download `OrbitSetup` from the [Releases page](https://github.com/prashant977/orbit/releases)** and open it. It works on Windows 10 (2004 or later) and Windows 11, 64-bit.
+
+- The file is about 100 MB. While it installs, it downloads what you choose: the speech model for your language (250 or 671 MB), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
+- It is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
+- If the download is interrupted, try again or install anyway: Orbit fetches its speech model by itself when it starts.
+
+### From source
+
+You need [Python 3.12](https://www.python.org/downloads/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
 ```powershell
 git clone https://github.com/prashant977/orbit.git

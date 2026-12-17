@@ -246,7 +246,7 @@ internal sealed class PanelForm : Form
         _text.Margin = new Padding(0, 6, 0, 6);
         _text.Text = "Try “open Notepad”, “scroll down”, “volume up” or “google weather in Delhi”.";
 
-        _confirm.Dock = DockStyle.Fill;
+        _confirm.Dock = DockStyle.Top; // Fill would stretch its buttons over the hidden rows' space
         _confirm.AutoSize = true;
         _confirm.BackColor = Raised;
         _confirm.Padding = new Padding(8);
@@ -624,6 +624,14 @@ internal sealed class PanelForm : Form
         switch (Str(e, "event"))
         {
             case "loading":
+                if (Str(e, "text") is { Length: > 0 } step)
+                {
+                    // A download after "ready": typed requests work meanwhile.
+                    if (!_busy)
+                        _title.Text = step;
+                    _orb.Say(step + " You can type meanwhile.", 0);
+                    break;
+                }
                 Say("Loading speech…", null);
                 break;
             case "ready":

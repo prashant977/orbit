@@ -68,7 +68,11 @@ Orbit includes MIT-licensed code; the copyright notices are in `LICENSE`.
 ### Setup program and more AI services
 
 - `clients/windows/packaging/build-setup.ps1` and `Orbit.iss` build
-  `OrbitSetup-<version>.exe`, with everything the app needs.
+  `OrbitSetup-<version>.exe`. It looks like the app, shows how Orbit works, and
+  downloads only the speech model, voice and sign-in program that are chosen:
+  the file went from 719 MB to about 100 MB.
+- A missing speech model is downloaded when Orbit starts, and typing works
+  meanwhile.
 - Sign-in with a ChatGPT plan (through Codex), and keys for Gemini, DeepSeek and
   OpenRouter, with the same tools as Claude.
 - First-run setup in the app; optional administrator rights.

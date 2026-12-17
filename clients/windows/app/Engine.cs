@@ -59,7 +59,8 @@ internal sealed class Engine(Control ui, string python) : IDisposable
         if (settings.Live == true)
             info.ArgumentList.Add("--live");
         // What the setup put next to the app: the speech model, the voice, and the sign-in programs.
-        foreach (var (name, folder) in new[] { ("ORBIT_MODELS_DIR", "models"), ("ORBIT_TOOLS_DIR", "tools") })
+        // A speech model that is missing there is downloaded to the user's own folder.
+        foreach (var (name, folder) in new[] { ("ORBIT_SHIPPED_MODELS", "models"), ("ORBIT_TOOLS_DIR", "tools") })
             if (Path.Combine(AppContext.BaseDirectory, folder) is var path && Directory.Exists(path))
                 info.Environment[name] = path;
         // Keys go to this one process, as its environment.

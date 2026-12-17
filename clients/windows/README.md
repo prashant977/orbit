@@ -40,7 +40,7 @@ $env:CARGO_TARGET_DIR = "C:\ft"
 ## Installing the app (OrbitSetup.exe)
 
 `clients\windows\packaging\build-setup.ps1` builds
-`clients\windows\packaging\out\OrbitSetup-<version>.exe` (about 720 MB) for
+`clients\windows\packaging\out\OrbitSetup-<version>.exe` (about 100 MB) for
 Windows 10 2004 or later, x64:
 
 ```powershell
@@ -48,10 +48,15 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
 ```
 
 - Windows asks for administrator rights when it starts. It installs to Program
-  Files with its own .NET, Python, speech model, voice and Codex program.
-- Claude Code is downloaded from Anthropic during the install (pinned version
-  and hash), because its licence does not allow packing it. Without a
-  connection the rest is installed, and "Sign in with Claude" fetches it later.
+  Files with its own .NET and Python.
+- It shows what Orbit looks like, then asks for the language, the voice and the
+  AI, and downloads only what they need: Parakeet (English, 671 MB) or Whisper
+  (Hindi and others, 250 MB), Kokoro (354 MB), and Claude Code or Codex. Every
+  file is pinned by SHA-256; `setup_downloads.py` makes the list from the
+  engine's own. Running the setup again fetches only what is missing.
+- Without a connection the rest is installed. Orbit downloads the speech model
+  to `~\.orbit\models` when it starts, also after a change to a language that
+  needs the other one; until then typing works.
 - Orbit then opens with a short setup: AI and sign-in, voice, what it may do.
   Until that is finished it stays in practice mode.
 - "Give Orbit administrator rights" makes a scheduled task, "Orbit
@@ -60,6 +65,9 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
   those rights too. Turn it off in Settings, Control. Files and Settings pages
   Orbit opens do not get them. Windows' own permission questions cannot be
   answered by Orbit.
+- `-TrialSetup` builds `OrbitTrial-<version>.exe`, which installs to its own
+  folder for one user, to try the setup itself.
+- The pictures in `packaging\pictures` are drawn by the app's own code.
 - The file is not signed: SmartScreen shows "More info", "Run anyway". A PC with
   Smart App Control on blocks it.
 - Uninstalling leaves `%APPDATA%\Orbit` and the keys in Credential Manager.

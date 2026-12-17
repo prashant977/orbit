@@ -34,6 +34,8 @@ def test_msi_uses_literal_checkout_paths(tmp_path, checkout):
         @{ reason = 'compiler-artifact'; target = @{ name = 'orbit-windows' }; executable = $exe } |
             ConvertTo-Json -Compress
     }
+    # The voice check window's build is not what this tests.
+    function dotnet { $global:LASTEXITCODE = 0 }
     function Invoke-WebRequest { throw 'stopped before download' }
     try {
         $script = Join-Path $env:CHECKOUT 'clients\windows\packaging\build-msi.ps1'
@@ -45,7 +47,15 @@ def test_msi_uses_literal_checkout_paths(tmp_path, checkout):
     exit 1
     """
     subprocess.run(
-        [shutil.which("pwsh") or "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        [
+            shutil.which("pwsh") or "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            command,
+        ],
         cwd=tmp_path,
         env={**os.environ, "CHECKOUT": str(root)},
         check=True,

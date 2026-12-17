@@ -34,7 +34,9 @@ KINDS = {
 }
 KINDS = {kind: frozenset("." + e for e in exts.split()) for kind, exts in KINDS.items()}
 OPENS = frozenset().union(*KINDS.values()) | {".json", ".log", ".xml", ".zip", ".psd", ".ics"}
-TEXT = frozenset({".txt", ".md", ".csv", ".json", ".log", ".xml", ".srt", ".ini", ".yaml", ".yml", ".py", ".js", ".css", ".html"})
+TEXT = frozenset(
+    {".txt", ".md", ".csv", ".json", ".log", ".xml", ".srt", ".ini", ".yaml", ".yml", ".py", ".js", ".css", ".html"}
+)
 WRITES = frozenset({".txt", ".md", ".csv"})
 WALLPAPERS = frozenset({".jpg", ".jpeg", ".png", ".bmp"})
 
@@ -86,7 +88,12 @@ def known_folder(name: str) -> Path:
     """Where Windows keeps it: Desktop and Documents are often inside OneDrive."""
     shell32, ole32 = ctypes.WinDLL("shell32"), ctypes.WinDLL("ole32")
     out = ctypes.c_wchar_p()
-    shell32.SHGetKnownFolderPath.argtypes = [ctypes.POINTER(_GUID), wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
+    shell32.SHGetKnownFolderPath.argtypes = [
+        ctypes.POINTER(_GUID),
+        wintypes.DWORD,
+        wintypes.HANDLE,
+        ctypes.POINTER(ctypes.c_wchar_p),
+    ]
     try:
         if shell32.SHGetKnownFolderPath(ctypes.byref(_GUID(_KNOWN[name])), 0, None, ctypes.byref(out)) != 0:
             return Path.home() / name.capitalize()
@@ -115,7 +122,9 @@ def _size(n: float) -> str:
 
 
 class Files:
-    def __init__(self, home: Path | None = None, folders: dict[str, Path] | None = None, drives: list[Path] | None = None):
+    def __init__(
+        self, home: Path | None = None, folders: dict[str, Path] | None = None, drives: list[Path] | None = None
+    ):
         self.home = home or Path.home()
         self.folders = folders if folders is not None else {n: known_folder(n) for n in _KNOWN}
         if drives is None:
@@ -179,7 +188,12 @@ class Files:
             for e in entries:
                 name = e.name.lower()
                 try:
-                    if name in _CLOSED or name in _SKIP or _SECRET.search(e.name) or e.stat(follow_symlinks=False).st_file_attributes & 0x6:
+                    if (
+                        name in _CLOSED
+                        or name in _SKIP
+                        or _SECRET.search(e.name)
+                        or e.stat(follow_symlinks=False).st_file_attributes & 0x6
+                    ):
                         continue  # hidden or system
                     is_dir = e.is_dir(follow_symlinks=False)
                     if is_dir:
@@ -206,9 +220,16 @@ class Files:
             raise ValueError(f"not a folder: {p}")
         rows = []
         for e in sorted(os.scandir(p), key=lambda e: -e.stat(follow_symlinks=False).st_mtime):
-            if kind and (e.is_dir() != (kind == "folder") or (kind in KINDS and os.path.splitext(e.name.lower())[1] not in KINDS[kind])):
+            if kind and (
+                e.is_dir() != (kind == "folder")
+                or (kind in KINDS and os.path.splitext(e.name.lower())[1] not in KINDS[kind])
+            ):
                 continue
-            if e.name.lower() not in _CLOSED and not _SECRET.search(e.name) and not e.stat(follow_symlinks=False).st_file_attributes & 0x6:
+            if (
+                e.name.lower() not in _CLOSED
+                and not _SECRET.search(e.name)
+                and not e.stat(follow_symlinks=False).st_file_attributes & 0x6
+            ):
                 rows.append(self._row(Path(e.path)))
         more = f"\n(and {len(rows) - LIST_MAX} more)" if len(rows) > LIST_MAX else ""
         return f"{p}: {len(rows)} items\n" + "\n".join(rows[:LIST_MAX]) + more
@@ -333,7 +354,13 @@ def _percent(value: str) -> int:
 def _endpoint_volume(work: Callable):
     """Run `work(call)` on the default speakers; call(slot, types, *args) is a COM method."""
     ole32 = ctypes.WinDLL("ole32")
-    ole32.CoCreateInstance.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    ole32.CoCreateInstance.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    ]
 
     def call(obj, slot, types, *args):
         table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
@@ -353,7 +380,15 @@ def _endpoint_volume(work: Callable):
         call(enum, 4, (ctypes.c_int, ctypes.c_int, ptr), 0, 1, ctypes.byref(device))
         made.append(device)
         iid = _GUID("5CDF2C82-841E-4546-9722-0CF74078229A")
-        call(device, 3, (ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ptr), ctypes.byref(iid), 23, None, ctypes.byref(volume))
+        call(
+            device,
+            3,
+            (ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ptr),
+            ctypes.byref(iid),
+            23,
+            None,
+            ctypes.byref(volume),
+        )
         made.append(volume)
         return work(lambda slot, types, *args: call(volume, slot, types, *args))
     finally:

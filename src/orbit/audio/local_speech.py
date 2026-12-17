@@ -15,6 +15,7 @@ the model files are downloaded, each checked against its SHA-256.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import importlib.metadata
 import os
@@ -31,9 +32,7 @@ import httpx
 
 RATE = 16_000
 # What parakeet-tdt-0.6b-v3 was trained on, from its model card.
-PARAKEET_LANGUAGES = frozenset(
-    "bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split()
-)
+PARAKEET_LANGUAGES = frozenset("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
 
@@ -177,9 +176,12 @@ DEFAULT = "parakeet:v3"
 def fastest(language_code: str) -> str:
     """The quickest downloaded model for a spoken language. Whisper always works
     through a 30 second window, so a two word command takes it seconds; Parakeet
-    takes a fraction of one, but does not know every language (Hindi, for one)."""
+    takes a fraction of one, but does not know every language (Hindi, for one).
+    With neither downloaded, the one to download."""
     code = language_code.replace("_", "-").split("-")[0].lower()
-    return "parakeet:v3" if code in PARAKEET_LANGUAGES and installed("parakeet:v3") else "whisper:small"
+    if code in PARAKEET_LANGUAGES and (installed("parakeet:v3") or not installed("whisper:small")):
+        return "parakeet:v3"
+    return "whisper:small"
 
 
 def is_local(spec: str) -> bool:
@@ -195,8 +197,19 @@ def models_root() -> Path:
     return Path.home() / ".orbit/models"
 
 
+def shipped(folder: str, sizes: dict[str, int]) -> Path | None:
+    """The folder the Windows setup put next to the app, when it is complete.
+    Only an administrator can write there, so later downloads go to models_root()."""
+    root = os.environ.get("ORBIT_SHIPPED_MODELS")
+    if not root:
+        return None
+    path = Path(root) / folder
+    return path if all((path / n).is_file() and (path / n).stat().st_size == s for n, s in sizes.items()) else None
+
+
 def model_dir(spec: str) -> Path:
-    return models_root() / MODELS[spec].folder
+    model = MODELS[spec]
+    return shipped(model.folder, {n: size for n, (_, size, _) in model.files.items()}) or models_root() / model.folder
 
 
 def other_copies() -> list[Path]:
@@ -257,6 +270,9 @@ def install(
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
     total = sum(size for _, size, _ in model.files.values())
     done = 0
+    for stale in folder.glob("*.part"):  # of a download that was killed
+        with contextlib.suppress(OSError):
+            stale.unlink()
     client = http or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
     try:
         for name, (remote, size, sha) in model.files.items():

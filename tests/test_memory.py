@@ -98,7 +98,9 @@ def test_the_prompt_says_which_access_it_has():
     assert "full access" in full and "Orbit asks the user itself" not in full and full.endswith("be brief")
 
 
-@pytest.mark.parametrize("said", ["What time is it?", "what's the date today", "What day is it today?", "how much battery do I have left?"])
+@pytest.mark.parametrize(
+    "said", ["What time is it?", "what's the date today", "What day is it today?", "how much battery do I have left?"]
+)
 def test_small_questions_need_no_model(said):
     assert instant_answer(said) or "battery" in said  # a PC without one
 
@@ -111,5 +113,11 @@ def test_other_questions_go_to_the_model(said):
 def test_a_picture_is_left_out_only_for_plain_talk():
     for said in ("How are you?", "who invented the telephone", "remember my name is Sam"):
         assert claude_code.just_talk(said)
-    for said in ("what is this", "how much is that one", "open Notepad", "how many unread emails do I have", "who is in this photo"):
+    for said in (
+        "what is this",
+        "how much is that one",
+        "open Notepad",
+        "how many unread emails do I have",
+        "who is in this photo",
+    ):
         assert not claude_code.just_talk(said)

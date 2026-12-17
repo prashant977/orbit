@@ -1,14 +1,19 @@
-; The Windows installer, built by build-setup.ps1. Windows asks for administrator
-; rights when it starts. Everything goes to Program Files; Claude Code is fetched
-; from Anthropic during the install, because its licence does not allow packing it.
+﻿; The Windows installer, built by build-setup.ps1. Windows asks for administrator
+; rights when it starts. Everything goes to Program Files. The app and its engine
+; are in the file; the speech model, voice and sign-in program that are chosen in
+; the setup are downloaded while it runs (out\downloads.iss has the pinned list).
 
-#define TaskName "Orbit (administrator)"
-#define ClaudeUrl "https://downloads.claude.ai/claude-code-releases/2.1.346/win32-x64/claude.exe"
-#define ClaudeHash "04bb534359956e47bd24441143fa86687b55054b6fc4ed7951ae7428589a655a"
+#ifdef Trial
+  #define Shown "Orbit setup trial"
+#else
+  #define Shown "Orbit"
+#endif
+#define TaskName Shown + " (administrator)"
+#define Frames 36
 
 [Setup]
 #ifdef Trial
-; build-setup.ps1 does not use this: a copy that installs without administrator rights, to try the setup itself.
+; build-setup.ps1 -TrialSetup: a copy that installs without administrator rights, to try the setup itself.
 AppId=OrbitSetupTrial
 AppName=Orbit (setup trial)
 PrivilegesRequired=lowest
@@ -16,10 +21,16 @@ PrivilegesRequired=lowest
 AppId={{7E0B6D3B-2C0F-4B0E-9E55-6B1F0A3C7D21}
 AppName=Orbit
 PrivilegesRequired=admin
+AppMutex=OrbitDesktopApp
 #endif
 AppVersion={#Version}
 AppPublisher=Orbit
+; The trial gets its own folder and shortcuts: the MSI also installs to a user's Programs\Orbit.
+#ifdef Trial
+DefaultDirName={autopf}\Orbit setup trial
+#else
 DefaultDirName={autopf}\Orbit
+#endif
 ; Always Program Files: the administrator task below must start a program that
 ; only an administrator can replace.
 DisableDirPage=yes
@@ -29,20 +40,34 @@ DisableWelcomePage=no
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
-AppMutex=OrbitDesktopApp
 SetupIconFile=..\voice-ui\orbit.ico
 UninstallDisplayIcon={app}\Orbit.exe
-WizardStyle=modern
+; The app's own look: dark, with its orb.
+WizardStyle=modern dark hidebevels
+WizardBackColor=#181B22
+WizardSizePercent=120
+WizardImageFile=pictures\orb-00.png
+WizardImageBackColor=#181B22
+WizardSmallImageFile=..\voice-ui\orbit-logo.png
+WizardSmallImageBackColor=#181B22
 Compression=lzma2/normal
 LZMANumBlockThreads=4
 SolidCompression=yes
+#ifdef Trial
+OutputBaseFilename=OrbitTrial-{#Version}
+#else
 OutputBaseFilename=OrbitSetup-{#Version}
+#endif
 
 [Messages]
-WelcomeLabel2=This installs Orbit, a voice assistant that uses your mouse and keyboard to do what you say.%n%nEverything it needs is included. Claude Code, the program that signs in to Claude, is downloaded from Anthropic while this runs (about 300 MB), so stay online.%n%nAfter this, Orbit opens and helps you sign in and choose a voice.
+WelcomeLabel1=Meet Orbit
+WelcomeLabel2=Say what you want, and Orbit does it on this PC with the mouse and keyboard.%n%nThis takes a few minutes: a quick look around, two questions, and a download. Stay online until it is done.
+FinishedHeadingLabel=Orbit is ready
+FinishedLabel=Orbit opens as a glass ball at the corner of your screen. It helps you sign in, and then you can just say “Hey Orbit”.
+FinishedLabelNoIcons=Orbit opens as a glass ball at the corner of your screen. It helps you sign in, and then you can just say “Hey Orbit”.
 
 [Tasks]
-Name: admin; Description: "Give Orbit administrator rights, without asking at every start"; GroupDescription: "Lets it work in windows such as Task Manager. What Orbit does by mistake, or is tricked into by text on your screen, can then affect all of Windows. You can turn this off in Orbit's settings."
+Name: admin; Description: "Give Orbit administrator rights without asking at every start"; GroupDescription: "Lets it work in windows such as Task Manager. What Orbit does by mistake, or is tricked into by text on your screen, can then affect all of Windows. You can turn this off in Orbit's settings."
 Name: startup; Description: "Start Orbit when I sign in to Windows"; GroupDescription: "Other:"; Flags: unchecked
 Name: desktopicon; Description: "Put Orbit on the desktop"; GroupDescription: "Other:"
 
@@ -52,15 +77,15 @@ Type: filesandordirs; Name: "{app}\brain"
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{tmp}\claude.exe"; DestDir: "{app}\tools\claude"; Flags: external ignoreversion skipifsourcedoesntexist
+Source: "pictures\*.png"; Flags: dontcopy
 
 [Icons]
-Name: "{autoprograms}\Orbit"; Filename: "{app}\Orbit.exe"
-Name: "{autodesktop}\Orbit"; Filename: "{app}\Orbit.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#Shown}"; Filename: "{app}\Orbit.exe"
+Name: "{autodesktop}\{#Shown}"; Filename: "{app}\Orbit.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Orbit"; ValueData: """{app}\Orbit.exe"""; Tasks: startup; Flags: uninsdeletevalue
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Orbit"; ValueType: none; Tasks: not startup; Flags: deletevalue
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Shown}"; ValueData: """{app}\Orbit.exe"""; Tasks: startup; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "{#Shown}"; ValueType: none; Tasks: not startup; Flags: deletevalue
 
 [Run]
 Filename: "{app}\Orbit.exe"; Description: "Open Orbit and set it up"; Flags: postinstall nowait runasoriginaluser skipifsilent
@@ -70,45 +95,335 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/delete /f /tn ""{#TaskName}"""; Fl
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\tools"
+Type: filesandordirs; Name: "{app}\models"
+Type: files; Name: "{app}\setup.json"
 
 [Code]
 var
   Page: TDownloadWizardPage;
 
-procedure InitializeWizard;
+{ Used by the generated list: this file is wanted, unless the installed one is the same. }
+procedure Want(const Name, Dest, Url, Hash: String);
+var
+  Have: String;
+  Mark: AnsiString;
 begin
-  Page := CreateDownloadPage('Claude Code', 'Downloading from Anthropic. This is what signs in to Claude.', nil);
+  if Name = 'codex.tgz' then begin
+    if LoadStringFromFile(ExpandConstant('{app}\tools\codex\version.txt'), Mark) and (CompareText(Trim(String(Mark)), Hash) = 0) then
+      Exit;
+  end else begin
+    Have := ExpandConstant('{app}\') + Dest;
+    if FileExists(Have) and (CompareText(GetSHA256OfFile(Have), Hash) = 0) then
+      Exit;
+  end;
+  Page.Add(Url, Name, Hash);
 end;
 
-function HasClaude: Boolean;
-var
-  Path: String;
+function Fetched(const Name: String): Boolean;
 begin
-  Path := ExpandConstant('{app}\tools\claude\claude.exe');
-  Result := FileExists(Path) and (CompareText(GetSHA256OfFile(Path), '{#ClaudeHash}') = 0);
+  Result := FileExists(ExpandConstant('{tmp}\') + Name);
+end;
+
+#include Downloads
+
+[Code]
+const
+  CodexHash = '{#CodexHash}';
+
+type
+  TShot = record
+    Title, Text, Picture: String;
+  end;
+
+var
+  Tour, VoicePage, AiPage: TWizardPage;
+  Frames: array of TBitmapImage;
+  Orbs: array of TBitmapImage;
+  OrbPages: array of Integer;
+  Frame, Step: Integer;
+  Shots: array of TShot;
+  ShotButtons: array of TNewButton;
+  ShotImages: array of TBitmapImage;
+  ShotText: TNewStaticText;
+  Languages, Ais: array of TNewRadioButton;
+  Natural: TNewCheckBox;
+  VoiceSize, AiSize: TNewStaticText;
+
+function SetTimer(Wnd: HWND; Id: UINT_PTR; Ms: UINT; Proc: NativeInt): UINT_PTR;
+external 'SetTimer@user32.dll stdcall';
+
+procedure Turn(Wnd: HWND; Msg: UINT; Id: UINT_PTR; Time: DWORD);
+var
+  I: Integer;
+begin
+  { There and back again, so the ball never jumps. }
+  Frame := Frame + Step;
+  if (Frame = {#Frames} - 1) or (Frame = 0) then
+    Step := -Step;
+  for I := 0 to GetArrayLength(Orbs) - 1 do
+    if Orbs[I].Parent.Showing then
+      Orbs[I].PngImage := Frames[Frame].PngImage;
+end;
+
+procedure AddOrb(Parent: TWinControl; Left, Top, Side: Integer);
+var
+  N: Integer;
+begin
+  N := GetArrayLength(Orbs);
+  SetArrayLength(Orbs, N + 1);
+  Orbs[N] := TBitmapImage.Create(WizardForm);
+  Orbs[N].Parent := Parent;
+  Orbs[N].SetBounds(Left, Top, Side, Side);
+  Orbs[N].Stretch := True;
+  Orbs[N].PngImage := Frames[0].PngImage;
+end;
+
+function AddText(Parent: TWinControl; const Text: String; Top, Left: Integer): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+  Result.SetBounds(Left, Top, Parent.Width - Left, ScaleY(34));
+  Result.Caption := Text;
+end;
+
+procedure ShowShot(N: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to GetArrayLength(Shots) - 1 do begin
+    ShotImages[I].Visible := I = N;
+    if I = N then
+      ShotButtons[I].Font.Style := [fsBold]
+    else
+      ShotButtons[I].Font.Style := [];
+  end;
+  ShotText.Caption := Shots[N].Text;
+end;
+
+procedure ShotClick(Sender: TObject);
+begin
+  ShowShot(TNewButton(Sender).Tag);
+end;
+
+procedure AddShot(const Title, Text, Picture: String);
+var
+  N, Left, W, H, Room: Integer;
+begin
+  N := GetArrayLength(Shots);
+  SetArrayLength(Shots, N + 1);
+  SetArrayLength(ShotButtons, N + 1);
+  SetArrayLength(ShotImages, N + 1);
+  Shots[N].Title := Title;
+  Shots[N].Text := Text;
+  ShotButtons[N] := TNewButton.Create(WizardForm);
+  ShotButtons[N].Parent := Tour.Surface;
+  ShotButtons[N].SetBounds(0, N * ScaleY(38), ScaleX(140), ScaleY(31));
+  ShotButtons[N].Caption := Title;
+  ShotButtons[N].Tag := N;
+  ShotButtons[N].OnClick := @ShotClick;
+  ExtractTemporaryFile(Picture);
+  Left := ScaleX(156);
+  Room := Tour.SurfaceHeight - ScaleY(46);
+  ShotImages[N] := TBitmapImage.Create(WizardForm);
+  ShotImages[N].Parent := Tour.Surface;
+  ShotImages[N].PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Picture);
+  W := Tour.SurfaceWidth - Left;
+  H := W * ShotImages[N].PngImage.Height div ShotImages[N].PngImage.Width;
+  if H > Room then begin
+    H := Room;
+    W := H * ShotImages[N].PngImage.Width div ShotImages[N].PngImage.Height;
+  end;
+  ShotImages[N].SetBounds(Left + (Tour.SurfaceWidth - Left - W) div 2, 0, W, H);
+  ShotImages[N].Stretch := True;
+end;
+
+function Chosen(const Buttons: array of TNewRadioButton): Integer;
+begin
+  for Result := 0 to GetArrayLength(Buttons) - 1 do
+    if Buttons[Result].Checked then
+      Exit;
+  Result := 0;
+end;
+
+function Language: String;
+begin
+  case Chosen(Languages) of
+    1: Result := 'hi';
+    2: Result := 'auto';
+  else
+    Result := 'en';
+  end;
+end;
+
+function Ai: String;
+begin
+  case Chosen(Ais) of
+    1: Result := 'chatgpt';
+    2: Result := 'gemini';
+  else
+    Result := 'claude-code';
+  end;
+end;
+
+procedure Sizes(Sender: TObject);
+var
+  Mb: Integer;
+  Text: String;
+begin
+  if Language = 'en' then Mb := 671 else Mb := 250;
+  if Natural.Checked then Mb := Mb + 354;
+  if Ai = 'claude-code' then Mb := Mb + 300;
+  if Ai = 'chatgpt' then Mb := Mb + 170;
+  if Mb >= 1000 then
+    Text := Format('%d.%d GB', [Mb div 1000, (Mb mod 1000) div 100])
+  else
+    Text := IntToStr(Mb) + ' MB';
+  Text := 'To download: about ' + Text + '. Parts this PC already has are skipped.';
+  VoiceSize.Caption := Text;
+  AiSize.Caption := Text;
+end;
+
+function AddChoice(Parent: TWizardPage; const Title, Note: String; Top: Integer; Checked: Boolean): TNewRadioButton;
+begin
+  Result := TNewRadioButton.Create(WizardForm);
+  Result.Parent := Parent.Surface;
+  Result.SetBounds(0, Top, Parent.SurfaceWidth, ScaleY(21));
+  Result.Caption := Title;
+  Result.Font.Style := [fsBold];
+  Result.Checked := Checked;
+  Result.OnClick := @Sizes;
+  AddText(Parent.Surface, Note, Top + ScaleY(22), ScaleX(19));
+end;
+
+procedure InitializeWizard;
+var
+  I, Side: Integer;
+  Name, Speak, Use: String;
+begin
+  SetArrayLength(Frames, {#Frames});
+  for I := 0 to {#Frames} - 1 do begin
+    Name := Format('orb-%.2d.png', [I]);
+    ExtractTemporaryFile(Name);
+    Frames[I] := TBitmapImage.Create(WizardForm);
+    Frames[I].PngImage.LoadFromFile(ExpandConstant('{tmp}\') + Name);
+  end;
+  Step := 1;
+  Frame := 0;
+
+  Page := CreateDownloadPage('Getting your parts', 'Downloading what you chose. Orbit checks every file before it uses it.', nil);
+  Page.ShowBaseNameInsteadOfUrl := True;
+
+  Tour := CreateCustomPage(wpWelcome, 'What Orbit looks like', 'Pick one to see it.');
+  ShotText := AddText(Tour.Surface, '', Tour.SurfaceHeight - ScaleY(40), ScaleX(156));
+  ShotText.Height := ScaleY(40);
+  AddShot('It listens', 'Say “Orbit” and what you want. The ball moves with your voice, which is turned into text on this PC.', 'tour-listen.png');
+  AddShot('It thinks', 'Harder requests go to the AI you choose, with a picture of your screen.', 'tour-think.png');
+  AddShot('It answers', 'Orbit talks back, and you can talk over it. Say “stop” or press Esc twice to stop everything.', 'tour-answer.png');
+  AddShot('It asks first', 'Before it sends, deletes or pays for something, Orbit asks you.', 'panel-ask.png');
+  AddShot('The panel', 'Double tap the ball to type instead, or to open the settings.', 'panel-ready.png');
+  ShowShot(0);
+
+  Speak := ExpandConstant('{param:speak|en}');
+  VoicePage := CreateCustomPage(Tour.ID, 'How do you speak to it?', 'This picks the speech model. You can change it later in Orbit’s settings.');
+  SetArrayLength(Languages, 3);
+  Languages[0] := AddChoice(VoicePage, 'English', 'The fastest: understood in under a second on most PCs. 671 MB.', 0, Speak = 'en');
+  Languages[1] := AddChoice(VoicePage, 'Hindi', 'Takes a few seconds for each request. 250 MB.', ScaleY(54), Speak = 'hi');
+  Languages[2] := AddChoice(VoicePage, 'Several languages', 'Orbit works out which one you speak. Takes a few seconds for each request. 250 MB.', ScaleY(108), Speak = 'auto');
+  Natural := TNewCheckBox.Create(WizardForm);
+  Natural.Parent := VoicePage.Surface;
+  Natural.SetBounds(0, ScaleY(170), VoicePage.SurfaceWidth, ScaleY(21));
+  Natural.Caption := 'A natural voice for its answers';
+  Natural.Font.Style := [fsBold];
+  Natural.Checked := ExpandConstant('{param:voice|1}') = '1';
+  Natural.OnClick := @Sizes;
+  AddText(VoicePage.Surface, 'Eight voices that run on this PC. 354 MB. Without it, Orbit uses the voice that comes with Windows.', ScaleY(192), ScaleX(19));
+  VoiceSize := AddText(VoicePage.Surface, '', VoicePage.SurfaceHeight - ScaleY(20), 0);
+
+  Use := ExpandConstant('{param:ai|claude}');
+  AiPage := CreateCustomPage(VoicePage.ID, 'Which AI should it use?', 'Orbit helps you connect it after the installation. You can change it later.');
+  SetArrayLength(Ais, 3);
+  Ais[0] := AddChoice(AiPage, 'Claude', 'Sign in with your own Claude plan. Downloads Claude Code from Anthropic, about 300 MB.', 0, Use = 'claude');
+  Ais[1] := AddChoice(AiPage, 'ChatGPT', 'Sign in with your own ChatGPT account. Downloads Codex by OpenAI, 170 MB.', ScaleY(54), Use = 'chatgpt');
+  Ais[2] := AddChoice(AiPage, 'Gemini, DeepSeek, OpenRouter, Ollama or another', 'With a key from that service, which you paste into Orbit. Nothing to download.', ScaleY(108), Use = 'key');
+  AiSize := AddText(AiPage.Surface, '', AiPage.SurfaceHeight - ScaleY(20), 0);
+  Sizes(nil);
+
+  { The turning ball: on the first, the two busy and the last page. }
+  Side := WizardForm.WizardBitmapImage.Width;
+  AddOrb(WizardForm.WelcomePage, 0, (WizardForm.WelcomePage.Height - Side) div 2, Side);
+  AddOrb(WizardForm.FinishedPage, 0, (WizardForm.FinishedPage.Height - Side) div 2, Side);
+  WizardForm.WizardBitmapImage.Visible := False;
+  WizardForm.WizardBitmapImage2.Visible := False;
+  Side := ScaleY(170);
+  AddOrb(Page.Surface, (Page.SurfaceWidth - Side) div 2, Page.SurfaceHeight - Side, Side);
+  AddOrb(WizardForm.InstallingPage, (Page.SurfaceWidth - Side) div 2, Page.SurfaceHeight - Side, Side);
+  if not WizardSilent then
+    SetTimer(0, 0, 60, CreateCallback(@Turn));
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Again: Boolean;
 begin
   Result := True;
-  if (CurPageID <> wpReady) or HasClaude then
+  if CurPageID <> wpReady then
     Exit;
   Page.Clear;
-  Page.Add('{#ClaudeUrl}', 'claude.exe', '{#ClaudeHash}');
+  if Language = 'en' then AddPart('parakeet') else AddPart('whisper');
+  if Natural.Checked then AddPart('voice');
+  if Ai = 'claude-code' then AddPart('claude');
+  if Ai = 'chatgpt' then AddPart('codex');
   Page.Show;
   try
-    try
-      Page.Download;
-    except
-      Log('Claude Code: ' + GetExceptionMessage);
-      { Everything else works without it, and Orbit can install it later. }
-      Result := SuppressibleMsgBox('Claude Code was not downloaded:' + #13#10 + GetExceptionMessage + #13#10#13#10
-        + 'Install Orbit without it? ChatGPT, Gemini and DeepSeek work without it, and Orbit''s "Sign in with Claude" button can fetch it later.',
-        mbConfirmation, MB_YESNO, IDYES) = IDYES;
-    end;
+    repeat
+      Again := False;
+      try
+        Page.Download; { files that already arrived are kept }
+      except
+        Log('Download: ' + GetExceptionMessage);
+        { Orbit gets its speech model by itself later, has Windows' voice, and its sign-in button fetches the AI's program. }
+        case SuppressibleTaskDialogMsgBox('The download did not finish', GetExceptionMessage, mbError, MB_YESNOCANCEL, ['Try again', 'Install now'#13#10'Orbit downloads its speech model when it starts. Run this setup again for anything else.'], 0, IDNO) of
+          IDYES: Again := True;
+          IDCANCEL: Result := False;
+        end;
+      end;
+    until not Again;
   finally
     Page.Hide;
   end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Tasks: String;
+begin
+  Result := 'Speech:' + NewLine + Space + Languages[Chosen(Languages)].Caption + NewLine + NewLine
+    + 'AI:' + NewLine + Space + Ais[Chosen(Ais)].Caption + NewLine + NewLine + AiSize.Caption;
+  Tasks := WizardSelectedTasks(True);
+  if Tasks <> '' then begin
+    StringChangeEx(Tasks, '","', NewLine + Space, True);
+    StringChangeEx(Tasks, '"', '', True);
+    Result := Result + NewLine + NewLine + 'Also:' + NewLine + Space + Tasks;
+  end;
+end;
+
+{ Codex comes as a .tgz, which Windows' own tar unpacks. }
+procedure UnpackCodex;
+var
+  Code: Integer;
+  Temp, Dest: String;
+begin
+  Temp := ExpandConstant('{tmp}\codex');
+  Dest := ExpandConstant('{app}\tools\codex');
+  if not (ForceDirectories(Temp) and ForceDirectories(Dest)
+      and Exec(ExpandConstant('{sys}\tar.exe'), '-xf "' + Temp + '.tgz" -C "' + Temp + '" package/vendor/x86_64-pc-windows-msvc/bin/codex.exe',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0)
+      and CopyFile(Temp + '\package\vendor\x86_64-pc-windows-msvc\bin\codex.exe', Dest + '\codex.exe', False)
+      and SaveStringToFile(Dest + '\version.txt', CodexHash, False)) then
+    SuppressibleMsgBox('Orbit is installed, but the ChatGPT sign-in program could not be unpacked. Orbit''s "Sign in with ChatGPT" button can fetch it.',
+      mbInformation, MB_OK, IDOK);
 end;
 
 { Letters and digits stay; everything else becomes a character number, so the
@@ -154,6 +469,10 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  { The app's first start begins with these choices. }
+  SaveStringToFile(ExpandConstant('{app}\setup.json'), '{"language": "' + Language + '", "ai": "' + Ai + '"}', False);
+  if Fetched('codex.tgz') then
+    UnpackCodex;
   if WizardIsTaskSelected('admin') then
     MakeAdminTask
   else

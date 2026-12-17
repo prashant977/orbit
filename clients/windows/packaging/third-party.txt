@@ -1,10 +1,12 @@
-Orbit is installed with these programs and models. Each keeps its own licence.
+Orbit is installed with these programs, and downloads the models you choose. Each keeps its own licence.
 
 Python 3.12 (PSF License): brain\python\LICENSE.txt
 Python packages: the .dist-info folders in brain\python\Lib\site-packages
   (espeak-ng, used for pronunciation, is GPL-3.0: https://github.com/espeak-ng/espeak-ng)
 .NET 8 (MIT): https://github.com/dotnet/runtime
 OpenAI Codex CLI 0.178.0 (Apache-2.0): codex-LICENSE.txt and codex-NOTICE.txt
+Parakeet TDT 0.6B v3 speech model by NVIDIA (CC-BY-4.0), converted to ONNX and quantized:
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 and https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 Whisper small speech model (Apache-2.0 / MIT): https://huggingface.co/openai/whisper-small
 Kokoro-82M voice model (Apache-2.0): https://huggingface.co/hexgrad/Kokoro-82M
 

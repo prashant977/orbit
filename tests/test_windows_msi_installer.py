@@ -47,7 +47,8 @@ def test_a_start_menu_entry_runs_the_launcher():
     menu = [d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder"]
     assert len(menu) == 1
     comp = next(
-        comp for comp in menu[0].findall(f"{W}Component")
+        comp
+        for comp in menu[0].findall(f"{W}Component")
         if any(link.get("Name") == "Orbit" for link in comp.findall(f"{W}Shortcut"))
     )
     (link,) = comp.findall(f"{W}Shortcut")
@@ -64,7 +65,8 @@ def test_a_start_menu_voice_check_opens_the_gui():
     pkg = wxs().find(f"{W}Package")
     menu = next(d for d in pkg.findall(f"{W}StandardDirectory") if d.get("Id") == "ProgramMenuFolder")
     comp = next(
-        comp for comp in menu.findall(f"{W}Component")
+        comp
+        for comp in menu.findall(f"{W}Component")
         if any(link.get("Name") == "Orbit Voice Check" for link in comp.findall(f"{W}Shortcut"))
     )
     (link,) = comp.findall(f"{W}Shortcut")
@@ -182,7 +184,7 @@ def test_the_build_pins_the_ui_extension_and_passes_the_license():
 def test_build_publishes_the_voice_check_window():
     copied = re.findall(r"Copy-Item -LiteralPath \(Join-Path [^)]*\"([^\"]+\.exe)\"\)", SCRIPT)
     assert copied == ["clients\\target\\release\\orbit-windows.exe"]
-    assert 'voice-ui\\OrbitVoiceTest.csproj' in SCRIPT
+    assert "voice-ui\\OrbitVoiceTest.csproj" in SCRIPT
     assert "dotnet publish" in SCRIPT and "--self-contained true" in SCRIPT
     assert "-p:PublishSingleFile=true" in SCRIPT
     assert "-p:DebugType=None" in SCRIPT and "-p:DebugSymbols=false" in SCRIPT

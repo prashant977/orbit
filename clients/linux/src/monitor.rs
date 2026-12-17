@@ -194,10 +194,7 @@ mod tests {
         assert_eq!(bind_error(bind.clone(), DEFAULT_APP_ID, &Ok(())), bind);
         let e = bind_error(bind, "ai.orbit.app", &Err("App info not found".into()));
         assert!(e.starts_with("An app id is required; registering"), "{e}");
-        assert!(
-            e.contains("ai.orbit.app.desktop") && e.contains("ORBIT_APP_ID"),
-            "{e}"
-        );
+        assert!(e.contains("ai.orbit.app.desktop") && e.contains("ORBIT_APP_ID"), "{e}");
     }
     use orbit_client_core::safety::{Decision, InputArbiter};
 

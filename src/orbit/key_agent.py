@@ -117,7 +117,10 @@ class KeyAgent(desk_tools.Agent):
 
 def _picture(text: str, jpeg: bytes) -> dict:
     url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")
-    return {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": text}]}
+    return {
+        "role": "user",
+        "content": [{"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": text}],
+    }
 
 
 def _drop_old_pictures(messages: list[dict]) -> None:

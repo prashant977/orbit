@@ -90,7 +90,8 @@ async def sign_in(exe: str) -> bool:
 
 def _tools() -> list[dict]:
     return [
-        {"type": "function", "name": n, "description": d, "inputSchema": desk_tools.schema(n)} for n, d in desk_tools.DESC.items()
+        {"type": "function", "name": n, "description": d, "inputSchema": desk_tools.schema(n)}
+        for n, d in desk_tools.DESC.items()
     ]
 
 
@@ -153,7 +154,9 @@ class CodexAgent(desk_tools.Agent):
             self.remember(text, said)
             client.unsubscribe(thread)
             if turn and not finished and not client.closed:
-                stop = asyncio.ensure_future(client.request("turn/interrupt", {"threadId": thread, "turnId": turn}, timeout=5))
+                stop = asyncio.ensure_future(
+                    client.request("turn/interrupt", {"threadId": thread, "turnId": turn}, timeout=5)
+                )
                 stop.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     async def _follow(self, client, queue, desk, on_say) -> str:
@@ -167,7 +170,9 @@ class CodexAgent(desk_tools.Agent):
             if "id" in msg:
                 if method != "item/tool/call" or params.get("namespace") or params.get("tool") not in desk_tools.DESC:
                     await chatgpt.ChatGPTProvider._deny(client, msg)
-                    raise ProviderError(f"Codex asked for {method or 'a tool'}, which Orbit does not allow, so it was stopped.")
+                    raise ProviderError(
+                        f"Codex asked for {method or 'a tool'}, which Orbit does not allow, so it was stopped."
+                    )
                 # A call can be delivered again after a lost connection: it runs once.
                 call = str(params.get("callId") or f"request {msg['id']}")
                 if call not in answered:
@@ -183,9 +188,15 @@ class CodexAgent(desk_tools.Agent):
                 await client.reply(msg, answered[call])
             elif method == "item/started":
                 kind = item.get("type")
-                if kind not in chatgpt.ALLOWED_ITEMS or (kind == "dynamicToolCall" and item.get("tool") not in desk_tools.DESC):
+                if kind not in chatgpt.ALLOWED_ITEMS or (
+                    kind == "dynamicToolCall" and item.get("tool") not in desk_tools.DESC
+                ):
                     raise ProviderError(f"Codex started a {kind} step, which Orbit does not allow, so it was stopped.")
-            elif method == "item/completed" and item.get("type") == "agentMessage" and str(item.get("text") or "").strip():
+            elif (
+                method == "item/completed"
+                and item.get("type") == "agentMessage"
+                and str(item.get("text") or "").strip()
+            ):
                 said = str(item["text"]).strip()
                 on_say(said)
             elif method == "error" and not params.get("willRetry"):

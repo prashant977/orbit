@@ -36,7 +36,13 @@ class Desk:
 def test_bad_calls_are_answers_the_model_can_correct():
     async def go():
         d = Desk()
-        for name, args in (("shell", {}), ("act", None), ("act", {"lines": "click 1 2"}), ("files", {"query": "x"}), ("show", {"shape": "point", "x": "5"})):
+        for name, args in (
+            ("shell", {}),
+            ("act", None),
+            ("act", {"lines": "click 1 2"}),
+            ("files", {"query": "x"}),
+            ("show", {"shape": "point", "x": "5"}),
+        ):
             text, jpeg = await desk_tools.call(d, name, args)
             assert jpeg is None and ("no tool" in text or text.startswith("Not done"))
         assert d.ran == []
@@ -46,13 +52,28 @@ def test_bad_calls_are_answers_the_model_can_correct():
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("vendor, model, grid", [("gemini", "gemini-3.1-flash-lite", True), ("deepseek", "deepseek-flash", True), ("openrouter", "anthropic/claude", False)])
+@pytest.mark.parametrize(
+    "vendor, model, grid",
+    [
+        ("gemini", "gemini-3.1-flash-lite", True),
+        ("deepseek", "deepseek-flash", True),
+        ("openrouter", "anthropic/claude", False),
+    ],
+)
 def test_key_agent_runs_tools_until_the_answer(monkeypatch, vendor, model, grid):
     sent, said = [], []
-    signed = {"id": "c1", "function": {"name": "act", "arguments": '{"lines": ["click 5 5"]}'}, "extra_content": {"google": {"thought_signature": "s"}}}
+    signed = {
+        "id": "c1",
+        "function": {"name": "act", "arguments": '{"lines": ["click 5 5"]}'},
+        "extra_content": {"google": {"thought_signature": "s"}},
+    }
     answers = [
         {"role": "assistant", "content": None, "tool_calls": [signed]},
-        {"role": "assistant", "content": "", "tool_calls": [{"id": "c2", "function": {"name": "system", "arguments": "not json"}}]},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c2", "function": {"name": "system", "arguments": "not json"}}],
+        },
         {"role": "assistant", "content": "Done."},
     ]
 
@@ -68,7 +89,10 @@ def test_key_agent_runs_tools_until_the_answer(monkeypatch, vendor, model, grid)
     assert desk.ran == [["click 5 5"]] and said == ["Done."]
     second = sent[1]["messages"]
     assert second[2]["tool_calls"][0]["extra_content"]  # Gemini's signature goes back
-    assert second[3] == {"role": "tool", "tool_call_id": "c1", "content": "ok"} and second[4]["content"][0]["type"] == "image_url"
+    assert (
+        second[3] == {"role": "tool", "tool_call_id": "c1", "content": "ok"}
+        and second[4]["content"][0]["type"] == "image_url"
+    )
     assert "Not done" in sent[2]["messages"][-1]["content"]
     assert "click it" in agent._context()
 
@@ -79,7 +103,15 @@ def test_old_screenshots_are_dropped():
     assert [isinstance(x["content"], list) for x in m] == [False, False, True, True]
 
 
-@pytest.mark.parametrize("error, says", [("HTTP 401 from x: bad", "did not accept the key"), ("HTTP 400: API key not valid", "did not accept"), ("HTTP 402 from x", "no credit"), ("HTTP 429 from x", "limit")])
+@pytest.mark.parametrize(
+    "error, says",
+    [
+        ("HTTP 401 from x: bad", "did not accept the key"),
+        ("HTTP 400: API key not valid", "did not accept"),
+        ("HTTP 402 from x", "no credit"),
+        ("HTTP 429 from x", "limit"),
+    ],
+)
 def test_key_problems_are_said_plainly(error, says):
     assert says in key_agent.KeyAgent("gemini", "gemini-x", "k", "low", "")._problem(error)
 
@@ -107,7 +139,9 @@ def call(tool, args, n=1, method="item/tool/call"):
 def test_codex_runs_orbits_tools_once_and_answers():
     done = {"method": "item/completed", "params": {"item": {"type": "agentMessage", "text": "All set."}}}
     end = {"method": "turn/completed", "params": {"turn": {"status": "completed"}}}
-    go, desk, replies, said = follow(call("act", {"lines": ["press cmd"]}), call("act", {"lines": ["press cmd"]}, 2), done, end)
+    go, desk, replies, said = follow(
+        call("act", {"lines": ["press cmd"]}), call("act", {"lines": ["press cmd"]}, 2), done, end
+    )
     assert asyncio.run(go()) == "All set." and said == ["All set."]
     assert desk.ran == [["press cmd"]] and len(replies) == 2
     assert [c["type"] for c in replies[0]["contentItems"]] == ["inputText", "inputImage"]
@@ -131,7 +165,13 @@ def test_codex_is_stopped_at_anything_else(message):
 
 
 def test_codex_is_found_only_in_install_folders_and_gets_no_keys(tmp_path):
-    env = {"APPDATA": str(tmp_path / "R"), "LOCALAPPDATA": str(tmp_path / "L"), "PATH": str(tmp_path), "OPENAI_API_KEY": "k", "SystemRoot": "C:\\Windows"}
+    env = {
+        "APPDATA": str(tmp_path / "R"),
+        "LOCALAPPDATA": str(tmp_path / "L"),
+        "PATH": str(tmp_path),
+        "OPENAI_API_KEY": "k",
+        "SystemRoot": "C:\\Windows",
+    }
     (tmp_path / "codex.exe").touch()
     assert codex_agent.find_program(env, tmp_path) is None
     ours = tmp_path / "tools/codex/codex.exe"

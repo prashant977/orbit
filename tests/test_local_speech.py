@@ -214,5 +214,18 @@ def test_the_fastest_model_knows_the_language_and_is_downloaded(monkeypatch):
     monkeypatch.setattr(local_speech, "installed", lambda spec: True)
     assert local_speech.fastest("en") == local_speech.fastest("en-GB") == "parakeet:v3"
     assert local_speech.fastest("hi") == local_speech.fastest("") == "whisper:small"
-    monkeypatch.setattr(local_speech, "installed", lambda spec: False)
+    monkeypatch.setattr(local_speech, "installed", lambda spec: spec == "whisper:small")
     assert local_speech.fastest("en") == "whisper:small"
+    # Neither is there: the one to download.
+    monkeypatch.setattr(local_speech, "installed", lambda spec: False)
+    assert local_speech.fastest("en") == "parakeet:v3" and local_speech.fastest("hi") == "whisper:small"
+
+
+def test_what_the_setup_shipped_is_used_only_when_complete(files, monkeypatch, tmp_path):
+    monkeypatch.setenv("ORBIT_SHIPPED_MODELS", str(tmp_path / "shipped"))
+    ship = tmp_path / "shipped/tiny"
+    ship.mkdir(parents=True)
+    (ship / "a.onnx").write_bytes(files["a.onnx"])
+    assert local_speech.model_dir(SPEC) == tmp_path / "models/tiny" and not local_speech.installed(SPEC)
+    (ship / "vocab.txt").write_bytes(files["vocab.txt"])
+    assert local_speech.model_dir(SPEC) == ship and local_speech.installed(SPEC)

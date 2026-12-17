@@ -74,8 +74,27 @@ internal sealed class Settings
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
-            return new Settings();
+            return Chosen();
         }
+    }
+
+    /// <summary>First start: what was picked in the setup, which wrote it next to the app.</summary>
+    private static Settings Chosen()
+    {
+        var fresh = new Settings();
+        try
+        {
+            using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "setup.json")));
+            if (file.RootElement.GetProperty("language").GetString() is "en" or "hi" or "auto")
+                fresh.Language = file.RootElement.GetProperty("language").GetString()!;
+            if (VendorOf(file.RootElement.GetProperty("ai").GetString() ?? "") is { Models.Length: > 0 } vendor)
+                fresh.Provider = $"{vendor.Id}:{vendor.Models[0]}";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException)
+        {
+            // Not installed by the setup, or an unreadable file: the usual defaults.
+        }
+        return fresh;
     }
 
     public void Save()

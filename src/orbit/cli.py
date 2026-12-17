@@ -1094,6 +1094,7 @@ async def _voice_test_async(args, cfg: Config) -> int:
 
     stop = threading.Event()
     if args.control_stdin:
+
         def watch_stop() -> None:
             for line in sys.stdin:
                 if line.strip().lower() == "stop":

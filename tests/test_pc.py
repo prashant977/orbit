@@ -115,7 +115,9 @@ def test_recycling_and_power_are_asked_and_practice_mode_does_nothing(files, mon
         asked.append(action)
         return allow
 
-    engine = SimpleNamespace(live=live, killswitch=SimpleNamespace(stopped=False), ask_user=ask, pc=(files, pc.System(files)))
+    engine = SimpleNamespace(
+        live=live, killswitch=SimpleNamespace(stopped=False), ask_user=ask, pc=(files, pc.System(files))
+    )
     desk = _Desk(engine, SimpleNamespace(_log=lambda *a, **k: None), None, None)
     monkeypatch.setattr(files, "recycle", lambda p: ran.append(p) or "ok")
     monkeypatch.setattr(engine.pc[1], "shutdown", lambda v: ran.append("off") or "ok")

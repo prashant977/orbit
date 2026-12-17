@@ -99,12 +99,10 @@ fn show(v: &Value) -> String {
 
 fn current_product_text(v: &Value) -> Value {
     match v {
-        Value::String(s) => Value::String(
-            s.replace(
-                "Freefall never asks for one on screen",
-                "Orbit never asks for one on screen",
-            ),
-        ),
+        Value::String(s) => Value::String(s.replace(
+            "Freefall never asks for one on screen",
+            "Orbit never asks for one on screen",
+        )),
         Value::Array(a) => Value::Array(a.iter().map(current_product_text).collect()),
         Value::Object(o) => Value::Object(
             o.iter()
@@ -188,9 +186,7 @@ fn every_streamed_session_parses_like_python() {
                 ));
             }
         }
-        if json!(p.prose) != current_product_text(&s["prose"])
-            || json!(p.count) != s["count"]
-        {
+        if json!(p.prose) != current_product_text(&s["prose"]) || json!(p.count) != s["count"] {
             diffs.push(format!("prose or count after {}", show(&s["ops"])));
         }
     }

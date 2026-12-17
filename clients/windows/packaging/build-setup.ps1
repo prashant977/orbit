@@ -6,13 +6,11 @@
   1. The app, with its own copy of .NET.
   2. The python.org embeddable Python (pinned, signatures checked), with
      Orbit's engine and the packages listed in setup-requirements.txt.
-  3. The speech model (Whisper) and the natural voice (Kokoro), from
-     ~\.orbit\models on this PC, or downloaded with -Download.
-  4. OpenAI's Codex program (Apache-2.0), for the ChatGPT sign-in.
-  5. Inno Setup (pinned) packs it all into out\.
-
-  Claude Code is not in the file: its licence does not allow that. The setup
-  downloads it from Anthropic while it installs (Orbit.iss).
+  3. The list of what the setup downloads while it installs, which keeps the
+     file small: the speech model for the chosen language, the natural voice and
+     the sign-in program of the chosen AI (Claude Code's licence does not allow
+     packing it anyway). Every file is pinned by its SHA-256.
+  4. Inno Setup (pinned) packs it all into out\.
 
   Nothing is signed or published.
 
@@ -21,8 +19,8 @@
 #>
 param(
   [string] $HostPython = "",
-  [switch] $Download,
-  [switch] $StageOnly
+  [switch] $StageOnly,
+  [switch] $TrialSetup  # installs for one user, without administrator rights, next to a real Orbit
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,15 +69,15 @@ function Assert-Ok([string] $What) {
 }
 
 if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -Force }
-New-Item -ItemType Directory -Force -Path $Stage, $Cache, "$Stage\licenses", "$Stage\tools\codex", "$Stage\models" | Out-Null
+New-Item -ItemType Directory -Force -Path $Stage, $Cache, "$Stage\licenses" | Out-Null
 
-Write-Host "1/5 the app"
+Write-Host "1/4 the app"
 & $Dotnet publish (Join-Path $Root "clients\windows\app\Orbit.csproj") -c Release -r win-x64 --self-contained true -nologo -v q `
   -p:PublishReadyToRun=true -p:DebugType=None -p:DebugSymbols=false "-p:PathMap=$Root=orbit" -o $Stage
 Assert-Ok "the app's build"
 $Version = (Select-String -LiteralPath (Join-Path $Root "pyproject.toml") -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
-Write-Host "2/5 the engine"
+Write-Host "2/4 the engine"
 $PyDir = Join-Path $Stage "brain\python"
 Expand-Archive -LiteralPath (Get-Pinned "python.zip") -DestinationPath $PyDir
 $Python = Join-Path $PyDir "python.exe"
@@ -105,32 +103,26 @@ foreach ($Dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntim
 }
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 Assert-Ok "compiling the engine"
-& $Python -I -B -c "import orbit.desktop, orbit.claude_code, orbit.codex_agent, orbit.key_agent, orbit.audio.tts, sounddevice, onnx_asr, kokoro_onnx, onnxruntime"
+$Check = "import orbit.desktop, orbit.claude_code, orbit.codex_agent, orbit.key_agent, orbit.audio.tts, sounddevice, onnx_asr, kokoro_onnx, onnxruntime"
+& $Python -I -B -c $Check
 Assert-Ok "the engine's import check"
 
-Write-Host "3/5 speech and voice"
-if ($Download) {
-  $env:ORBIT_MODELS_DIR = Join-Path $Stage "models"
-  & $Python -I -B -c "from orbit.audio.local_speech import install; install('whisper:small')"
-  Assert-Ok "downloading the speech model"
-  & $Python -I -B -m orbit.audio.tts
-  Assert-Ok "downloading the voice"
-  Remove-Item env:ORBIT_MODELS_DIR
-} else {
-  foreach ($Model in "whisper-small-quantized", "kokoro") {
-    Copy-Item -LiteralPath (Join-Path $HOME ".orbit\models\$Model") -Destination (Join-Path $Stage "models") -Recurse
-  }
+# Never used at run time (about a third of the engine): test suites, pywin32's
+# editor, COM and services, and the launchers pip makes.
+foreach ($Extra in "pythonwin", "win32com", "win32comext", "isapi", "adodbapi", "PyWin32.chm", "pythoncom.py",
+    "win32\Demos", "win32\test", "win32\scripts", "win32\include", "win32\libs", "onnxruntime\transformers",
+    "onnxruntime\tools", "onnxruntime\quantization", "joblib\test", "numpy\f2py", "numpy\_core\include") {
+  $Path = Join-Path $Site $Extra
+  if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Recurse -Force }
 }
+Get-ChildItem -LiteralPath (Join-Path $Site "numpy") -Recurse -Directory -Filter "tests" | Remove-Item -Recurse -Force
+& $Python -I -B -c $Check
+Assert-Ok "the engine's import check after leaving files out"
 
-Write-Host "4/5 Codex"
-$Codex = Join-Path $Out "codex"
-if (Test-Path -LiteralPath $Codex) { Remove-Item -LiteralPath $Codex -Recurse -Force }
-New-Item -ItemType Directory -Path $Codex | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf (Get-Pinned "codex.tgz") -C $Codex "package/vendor/x86_64-pc-windows-msvc/bin/codex.exe"
-Assert-Ok "unpacking Codex"
-Move-Item -LiteralPath "$Codex\package\vendor\x86_64-pc-windows-msvc\bin\codex.exe" -Destination "$Stage\tools\codex\codex.exe"
-Remove-Item -LiteralPath $Codex -Recurse -Force
-Assert-Signer "$Stage\tools\codex\codex.exe" "OpenAI"
+Write-Host "3/4 the list of downloads"
+$Downloads = Join-Path $Out "downloads.iss"
+& $Python -I -B (Join-Path $Here "setup_downloads.py") $Downloads $Pins["codex.tgz"][0] $Pins["codex.tgz"][1]
+Assert-Ok "writing the list of downloads"
 Copy-Item -LiteralPath (Get-Pinned "codex-LICENSE.txt") -Destination "$Stage\licenses"
 Copy-Item -LiteralPath (Get-Pinned "codex-NOTICE.txt") -Destination "$Stage\licenses"
 Copy-Item -LiteralPath (Join-Path $Root "LICENSE") -Destination "$Stage\licenses\Orbit-LICENSE.txt"
@@ -138,14 +130,16 @@ Copy-Item -LiteralPath (Join-Path $Here "third-party.txt") -Destination "$Stage\
 
 if ($StageOnly) { Write-Host "staged in $Stage"; return }
 
-Write-Host "5/5 the setup"
+Write-Host "4/4 the setup"
 $Inno = Join-Path $Out "inno"
 if (-not (Test-Path -LiteralPath "$Inno\tools\ISCC.exe")) {
   Expand-Archive -LiteralPath (Get-Pinned "inno.zip") -DestinationPath $Inno -Force
 }
 Assert-Signer "$Inno\tools\ISCC.exe" "Pyrsys"
-& "$Inno\tools\ISCC.exe" /Q "/DVersion=$Version" "/DStage=$Stage" "/O$Out" (Join-Path $Here "Orbit.iss")
+$Trial = @(if ($TrialSetup) { "/DTrial" })
+$Name = if ($TrialSetup) { "OrbitTrial" } else { "OrbitSetup" }
+& "$Inno\tools\ISCC.exe" /Q "/DVersion=$Version" "/DStage=$Stage" "/DDownloads=$Downloads" "/DCodexHash=$($Pins["codex.tgz"][1])" @Trial "/O$Out" (Join-Path $Here "Orbit.iss")
 Assert-Ok "Inno Setup"
-$Setup = Get-Item -LiteralPath (Join-Path $Out "OrbitSetup-$Version.exe")
+$Setup = Get-Item -LiteralPath (Join-Path $Out "$Name-$Version.exe")
 Write-Host "built $($Setup.FullName) ($([math]::Round($Setup.Length / 1MB)) MB)"
 Write-Host "sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath $Setup.FullName).Hash)"

@@ -111,7 +111,9 @@ _REST = re.compile(
     re.I,
 )
 _PAUSE = re.compile(r"(?:please )?pause(?: (?:it|that|there|now|please|for (?:a|one) (?:minute|moment|second)))*", re.I)
-_GO_ON = re.compile(r"(?:please )?(?:continue|go on|carry on|keep going|resume)(?: (?:now|please|it|that|the task))*", re.I)
+_GO_ON = re.compile(
+    r"(?:please )?(?:continue|go on|carry on|keep going|resume)(?: (?:now|please|it|that|the task))*", re.I
+)
 # What Whisper makes of a cough or a hum.
 _NOISE = {"you", "hmm", "hm", "mm", "um", "uh", "ah", "oh", "so", "the"}
 
@@ -334,7 +336,9 @@ class Engine:
             self.live = False
             self.emit("error", message=f"{self.monitor.error}. Orbit will only show what it would do.")
         commands: asyncio.Queue[dict | None] = asyncio.Queue()
-        threading.Thread(target=self._read_commands, args=(take_stdin(), commands), name="commands", daemon=True).start()
+        threading.Thread(
+            target=self._read_commands, args=(take_stdin(), commands), name="commands", daemon=True
+        ).start()
         warm = asyncio.create_task(self._warm())
         try:
             while (cmd := await commands.get()) is not None:
@@ -367,10 +371,16 @@ class Engine:
 
     async def _warm(self) -> None:
         from .audio import local_speech, make_stt
-        from .audio.stt import missing_key, voice_stays_local
+        from .audio.stt import missing_key
 
         spec = self.cfg.stt
         self.emit("loading", stt=spec)
+        fetch = local_speech.is_local(spec) and local_speech.runtime_available() and not local_speech.installed(spec)
+        if fetch:
+            # Typing works while the speech files come in.
+            await asyncio.gather(self._start_agent(), self._start_tts())
+            self._ready()
+            await self._fetch_speech(spec)
         try:
             if local_speech.is_local(spec) and (why := local_speech.problem(spec)):
                 raise RuntimeError(why)
@@ -382,7 +392,34 @@ class Engine:
             self.stt = stt
         except Exception as exc:
             self.emit("error", message=f"Voice is off: {exc}")
-        await asyncio.gather(self._start_agent(), self._start_tts())
+        if not fetch:
+            await asyncio.gather(self._start_agent(), self._start_tts())
+        self._ready()
+
+    async def _fetch_speech(self, spec: str) -> None:
+        """Download the speech model the setup did not bring: it was offline, or
+        the user changed to a language that needs the other one."""
+        from .audio import local_speech
+
+        shown = -1
+
+        def progress(part: float) -> None:
+            nonlocal shown
+            if (now := int(part * 100)) != shown:
+                shown = now
+                self.loop.call_soon_threadsafe(lambda: self.emit("loading", text=f"Downloading speech: {now}%"))
+
+        for wait in (2, 10, 0):
+            try:
+                await asyncio.to_thread(local_speech.install, spec, progress)
+                return
+            except local_speech.LocalSpeechError as exc:
+                self.emit("log", text=f"speech download: {exc}")
+                await asyncio.sleep(wait)
+
+    def _ready(self) -> None:
+        from .audio.stt import voice_stays_local
+
         self.emit(
             "ready",
             voice=self.stt is not None,
@@ -637,8 +674,10 @@ class Engine:
 
     def _own_words(self, text: str) -> bool:
         """What is left of Orbit's own voice, not the user."""
+
         def words(s: str) -> str:
-            return f" {' '.join(re.findall(r'[^\W_]+', s.lower()))} "
+            found = re.findall(r"[^\W_]+", s.lower())
+            return f" {' '.join(found)} "
 
         return words(text) in words(self._reading)
 
@@ -923,7 +962,7 @@ class Engine:
             return
         front = foreground()
         app = TITLE_SEPARATOR.split(window_title(front))[-1] if front else ""
-        app = app.replace("​", "") or None  # Edge puts a zero-width space in its name
+        app = app.replace("\u200b", "") or None  # Edge puts a zero-width space in its name
         has_model = self.has_model()
         plan = quick_plan(text, app=app, last_scroll=self.last_scroll, now=time.monotonic(), has_model=has_model)
         if plan is None and not has_model:
@@ -1063,7 +1102,9 @@ class Engine:
                                 tele.event("request", text=more)
                                 said = await self.claude.run(more, desk, self._say)
                 except TimeoutError:
-                    raise RuntimeError(f"Stopped after {CLAUDE_MAX_S / 60:.0f} minutes. Ask for a smaller step.") from None
+                    raise RuntimeError(
+                        f"Stopped after {CLAUDE_MAX_S / 60:.0f} minutes. Ask for a smaller step."
+                    ) from None
                 except Exception as exc:
                     tele.event("failed", error=str(exc) or type(exc).__name__)
                     raise
@@ -1131,7 +1172,12 @@ class Engine:
                     return
                 if cmd.verb == "scroll":
                     self.last_scroll = (time.monotonic(), cmd.args["dx"], cmd.args["dy"])
-        self.emit("result", status="done", text="Done" if self.live else "Practice mode: nothing was clicked or typed.", quiet=True)
+        self.emit(
+            "result",
+            status="done",
+            text="Done" if self.live else "Practice mode: nothing was clicked or typed.",
+            quiet=True,
+        )
 
 
 class _Desk:
@@ -1228,7 +1274,6 @@ class _Desk:
         brain._log("claude_act", ran=ran, window=about)
         return f"{ran}\n{about}", jpeg
 
-
     async def _do(self, tool: str, action: str, what: str, work) -> str:
         """One file or system action: asked first when it cannot be undone,
         only described in practice mode."""
@@ -1239,7 +1284,9 @@ class _Desk:
             raise RuntimeError("stopped")
         if not engine.live and action not in pc.LOOKS:
             out = f"Practice mode: did not {action} {what}. Say what you would do."
-        elif action in pc.ASKS and not await engine.ask_user(pc.ASKS[action].format(what), "you asked for it, and it matters"):
+        elif action in pc.ASKS and not await engine.ask_user(
+            pc.ASKS[action].format(what), "you asked for it, and it matters"
+        ):
             out = "The user did not allow it. Do not try another way."
         elif engine.killswitch.stopped:
             raise RuntimeError("stopped")
@@ -1266,8 +1313,16 @@ class _Desk:
         if action not in pc.FILE_ACTIONS:
             return f"Not done: action is one of {', '.join(pc.FILE_ACTIONS)}"
         f, _ = await asyncio.to_thread(self._pc)
-        args = {"search": (query, path, kind), "list": (path, kind), "copy": (path, to), "move": (path, to), "write": (path, text)}.get(action, (path,))
-        what = f"{query or kind} in {path or 'all folders'}" if action == "search" else path + (f" to {to}" if to else "")
+        args = {
+            "search": (query, path, kind),
+            "list": (path, kind),
+            "copy": (path, to),
+            "move": (path, to),
+            "write": (path, text),
+        }.get(action, (path,))
+        what = (
+            f"{query or kind} in {path or 'all folders'}" if action == "search" else path + (f" to {to}" if to else "")
+        )
         if action == "recycle":  # the question names the real file
             try:
                 what = str(f.resolve(path))
@@ -1288,7 +1343,7 @@ class _Desk:
         return await self._do("system", action, value, lambda: getattr(s, action)(value))
 
     async def _users_own(self, value: str, question: str, why: str) -> str:
-        """"" when `value` may be kept: the user said it, or allows it now.
+        """ "" when `value` may be kept: the user said it, or allows it now.
         Full access does not cover it, or a web page could leave orders."""
         from .memory import own_words
 
@@ -1303,7 +1358,9 @@ class _Desk:
         memory = self.engine.memory
         if memory is None:
             return "Not done: there is no memory here"
-        if action != "forget" and (no := await self._users_own(value, f"Remember: {value[:200]}", "it is kept between conversations")):
+        if action != "forget" and (
+            no := await self._users_own(value, f"Remember: {value[:200]}", "it is kept between conversations")
+        ):
             return no
         try:
             out = memory.forget(value) if action == "forget" else memory.learn(action, value)
@@ -1319,7 +1376,9 @@ class _Desk:
         if not app or not line:
             return "Not done: write it as App: instruction"
         # Text on a screen must not be able to leave standing orders.
-        if no := await self._users_own(line, f"Remember for {app}: {line}", "it is followed every time that app is in front"):
+        if no := await self._users_own(
+            line, f"Remember for {app}: {line}", "it is followed every time that app is in front"
+        ):
             return no
         try:
             AppNotes.in_data_dir(self.engine.cfg.data_dir).add(app, line)

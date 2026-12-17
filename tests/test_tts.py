@@ -3,11 +3,13 @@ import threading
 import pytest
 
 np = pytest.importorskip("numpy")
-from orbit.audio import tts
+from orbit.audio import tts  # noqa: E402 (after the skip)
 
 
 def test_text_is_said_one_plain_sentence_at_a_time():
-    assert tts.sentences("**Done!** See [the page](https://a.b/c).\n- It costs 3.5 rupees. Go to https://www.akkss.com/x?y=1 now") == [
+    assert tts.sentences(
+        "**Done!** See [the page](https://a.b/c).\n- It costs 3.5 rupees. Go to https://www.akkss.com/x?y=1 now"
+    ) == [
         "Done!",
         "See the page.",
         "It costs 3.5 rupees.",

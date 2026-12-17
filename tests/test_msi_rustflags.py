@@ -38,6 +38,8 @@ def test_msi_restores_rustflags(tmp_path, original, outcome):
         @{ reason = 'compiler-artifact'; target = @{ name = 'orbit-windows' }; executable = $exe } |
             ConvertTo-Json -Compress
     }
+    # The voice check window's build is not what this tests.
+    function dotnet { $global:LASTEXITCODE = 0 }
     function Invoke-WebRequest { throw 'stopped before download' }
     $expected = @{ success = 'stopped before download'; failure = 'cargo build failed'; throw = 'cannot start cargo' }
     try {
@@ -53,7 +55,15 @@ def test_msi_restores_rustflags(tmp_path, original, outcome):
     exit 1
     """
     subprocess.run(
-        [shutil.which("pwsh") or "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        [
+            shutil.which("pwsh") or "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            command,
+        ],
         cwd=tmp_path,
         env=env,
         timeout=30,

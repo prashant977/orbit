@@ -15,7 +15,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from queue import Empty, Queue
 
-from .local_speech import models_root
+from .local_speech import models_root, shipped
 
 _FROM = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/"
 FILES = {  # name: (bytes, sha256)
@@ -37,7 +37,7 @@ _HINDI = re.compile(r"[\u0900-\u097f]")
 
 
 def folder() -> Path:
-    return models_root() / "kokoro"
+    return shipped("kokoro", {n: size for n, (size, _) in FILES.items()}) or models_root() / "kokoro"
 
 
 def installed() -> bool:

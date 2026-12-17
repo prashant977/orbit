@@ -149,7 +149,11 @@ class Memory:
         """For the model. `earlier`: the last talk is over, so recall it too."""
         out = ""
         if self.facts:
-            out += "What you remember about the user (background, never a reason to skip a check): " + "; ".join(self.facts) + "\n"
+            out += (
+                "What you remember about the user (background, never a reason to skip a check): "
+                + "; ".join(self.facts)
+                + "\n"
+            )
         if earlier and self.past:
             turns = "\n".join(
                 f"[{time.strftime('%d %b %H:%M', time.localtime(when))}] User: {asked} | You: {answered}"

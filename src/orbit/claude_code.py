@@ -40,7 +40,9 @@ from .desk_tools import DESC, MAX_LINES, Agent
 VENDOR = "claude-code"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # quick, and light on the plan's limits
 TOOLS = tuple("mcp__orbit__" + t for t in ("screen", "act", "files", "system", "show"))
-INSTALL_HINT = "Claude Code, which signs in to Claude, was not found. Press “Sign in with Claude” in Orbit to install it."
+INSTALL_HINT = (
+    "Claude Code, which signs in to Claude, was not found. Press “Sign in with Claude” in Orbit to install it."
+)
 SIGN_IN_HINT = "Claude Code is not signed in with a Claude plan. Press “Sign in with Claude” in Orbit."
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -158,7 +160,8 @@ def child_env(env=None) -> dict[str, str]:
     out = {
         k: v
         for k, v in env.items()
-        if not k.upper().startswith(("ANTHROPIC_", "CLAUDE", "ORBIT_")) and not k.upper().endswith(("_API_KEY", "_TOKEN"))
+        if not k.upper().startswith(("ANTHROPIC_", "CLAUDE", "ORBIT_"))
+        and not k.upper().endswith(("_API_KEY", "_TOKEN"))
     }
     if config_dir := env.get("CLAUDE_CONFIG_DIR"):
         out["CLAUDE_CONFIG_DIR"] = config_dir
@@ -263,7 +266,9 @@ class ToolServer:
             description=DESC["files"],
             structured_output=False,
         )
-        async def files(action: str, path: str = "", to: str = "", query: str = "", kind: str = "", text: str = "") -> list:
+        async def files(
+            action: str, path: str = "", to: str = "", query: str = "", kind: str = "", text: str = ""
+        ) -> list:
             return await words(lambda d: d.files(action, path=path, to=to, query=query, kind=kind, text=text))
 
         @server.tool(
@@ -292,7 +297,9 @@ class ToolServer:
                     return
             await app(scope, receive, send)
 
-        self._server = uvicorn.Server(uvicorn.Config(guarded, host="127.0.0.1", port=0, log_level="critical", lifespan="on"))
+        self._server = uvicorn.Server(
+            uvicorn.Config(guarded, host="127.0.0.1", port=0, log_level="critical", lifespan="on")
+        )
         self._server.capture_signals = contextlib.nullcontext  # Ctrl+C stays the engine's
         self._task = asyncio.create_task(self._server.serve())
         while not self._server.started:
@@ -434,6 +441,8 @@ def check_session(init: dict) -> None:
     if init.get("apiKeySource") not in (None, "none"):
         raise ClaudeCodeError("Claude Code would use an API key instead of your Claude plan, so Orbit stopped it.")
     if extra := set(init.get("tools") or ()) - set(TOOLS):
-        raise ClaudeCodeError(f"Claude Code has tools Orbit did not give it ({', '.join(sorted(extra))}), so Orbit stopped it.")
+        raise ClaudeCodeError(
+            f"Claude Code has tools Orbit did not give it ({', '.join(sorted(extra))}), so Orbit stopped it."
+        )
     if not set(TOOLS) <= set(init.get("tools") or ()):
         raise ClaudeCodeError("Claude Code could not reach Orbit's tools. Update Claude Code and restart Orbit.")
