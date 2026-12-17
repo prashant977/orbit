@@ -7,6 +7,9 @@ Python packages: the .dist-info folders in brain\python\Lib\site-packages
 OpenAI Codex CLI 0.178.0 (Apache-2.0): codex-LICENSE.txt and codex-NOTICE.txt
 Parakeet TDT 0.6B v3 speech model by NVIDIA (CC-BY-4.0), converted to ONNX and quantized:
   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 and https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
+IndicConformer Hindi speech model by AI4Bharat (MIT), converted to ONNX and quantized:
+  https://huggingface.co/ai4bharat/indicconformer_stt_hi_hybrid_ctc_rnnt_large and https://huggingface.co/meetsync/indic-conformer-onnx-sherpa
+Silero VAD, which tells speech from noise (MIT): https://github.com/snakers4/silero-vad
 Whisper small speech model (Apache-2.0 / MIT): https://huggingface.co/openai/whisper-small
 Kokoro-82M voice model (Apache-2.0): https://huggingface.co/hexgrad/Kokoro-82M
 

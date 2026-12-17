@@ -58,7 +58,8 @@ MACHINE_PATH = re.compile(
     r"/Users/(?!Shared\b)[A-Za-z0-9._-]+|/home/[a-z][a-z0-9._-]+|[A-Z]:\\{1,2}Users\\{1,2}(?!runneradmin\b)\w+"
 )
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z][\w.-]*")
-EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com)$")
+# "SetTimer@user32.dll" is how Inno Setup names a Windows function.
+EMAIL_OK = re.compile(r"@(example\.(com|org|net)|users\.noreply\.github\.com|[\w-]+\.dll)$")
 SKIP_DIRS = ("docs/",)  # the website: generated from a template the export already scanned
 
 

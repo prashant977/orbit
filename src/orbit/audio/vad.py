@@ -49,6 +49,8 @@ class EnergyVAD:
     noise_steady_db: float = 6.0  # and within this range of levels the whole time
     max_utterance_s: float = 20.0
     noise_db: float = -60.0
+    over_db: float = 0.0  # for SpeechVAD
+    voiced: bool = False  # the last chunk
     _voiced_samples: int = 0
     _silent_samples: int = 0
     _steady_samples: int = 0  # how long the sound has been steady and quiet
@@ -59,6 +61,9 @@ class EnergyVAD:
     _buf: bytearray = field(default_factory=bytearray)
     _pre: list[bytes] = field(default_factory=list)
     _total_samples: int = 0
+
+    def _is_voice(self, pcm: bytes, db: float) -> bool:
+        return db > max(self.min_db, self.noise_db + self.margin_db)
 
     @property
     def _t(self) -> float:
@@ -73,7 +78,7 @@ class EnergyVAD:
         samples = len(pcm) // 2
         self._total_samples += samples
         db = rms_dbfs(pcm)
-        voiced = db > max(self.min_db, self.noise_db + self.margin_db) and not masked
+        voiced = self.voiced = self._is_voice(pcm, db) and not masked
         if not voiced and not masked and not self._active:
             self.noise_db = 0.95 * self.noise_db + 0.05 * db
         out: list[VADEvent] = []

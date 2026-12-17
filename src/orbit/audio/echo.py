@@ -19,7 +19,12 @@ EARLY, LATE = int(0.3 * RATE), int(1.2 * RATE)  # where the sound may arrive, ar
 PEAK = 20  # how far a real echo stands out of the correlation; chance gives about 7
 FIND_S = 1.2  # no echo found by then: headphones, or the sound is off
 MASK = 0.4  # less than this share of the echo left over: that is the echo, not the user
-DUCK = 0.3  # how loud Orbit goes on when it hears someone
+DUCK = 0.0  # how loud Orbit is while someone else talks: it waits, as on a call
+
+
+GOOD = 0.2  # the room is known once no more than this share of the sound is left over
+OTHERS = 0.35  # a sound with more than this share unexplained has someone else in it
+SETTLE_S = 0.35  # from handing over the last sound until it has left the room
 
 
 class Echo:
@@ -35,6 +40,7 @@ class Echo:
         """A new reply, on a new output stream."""
         with self._lock:
             self._ref, self._ref_t0 = bytearray(), 0.0
+            self._loud_at = 0.0
             self._shift: int | None = None  # sample i of the microphone is sample i - shift of the voice
         self.duck = False
 
@@ -45,6 +51,8 @@ class Echo:
             if not self._ref_t0:
                 self._ref_t0 = time.monotonic()
             self._ref += block.astype("f4").tobytes()
+            if float(np.abs(block).max(initial=0.0)) > 0.003:
+                self._loud_at = time.monotonic()
 
     def _voice(self, start: int, end: int) -> np.ndarray:
         """Samples start to end of the voice, with silence around it."""
@@ -59,7 +67,7 @@ class Echo:
     def listen(self) -> None:
         """The microphone was just opened."""
         self._mic, self._heard, self._mic_t0 = np.zeros(0, "f4"), 0, float("inf")
-        self._shift = None
+        self._shift, self._left, self._recent = None, 1.0, 0.0
 
     def heard(self, pcm: bytes) -> tuple[bytes, bool]:
         """(the microphone without Orbit's voice, whether this is only Orbit's voice)."""
@@ -70,13 +78,20 @@ class Echo:
         self._mic_t0 = min(self._mic_t0, time.monotonic() - self._heard / RATE)
         if not self._ref_t0:
             return pcm, False
+        starting = time.monotonic() - self._ref_t0 < FIND_S
         if self._shift is None or self._room is None:
-            return pcm, time.monotonic() - self._ref_t0 < FIND_S
+            return pcm, starting
         start = first - self._shift + LEAD
         echo = np.convolve(self._voice(start - TAPS + 1, start + len(x)), self._room, "valid")
         left = x - echo
-        masked = float(left @ left) < MASK * float(echo @ echo)
+        self._recent = max(float(echo @ echo), 0.5 * self._recent)  # it rings on between two words
+        masked = starting and self._left > GOOD or float(left @ left) < MASK * self._recent
         return (np.clip(left, -1, 1) * 32767).astype("<i2").tobytes(), masked
+
+    def silent(self) -> bool:
+        """Whether Orbit was already silent when the last chunk was recorded:
+        a voice that goes on in there is not its own."""
+        return self._mic_t0 + self._heard / RATE - self._loud_at > SETTLE_S
 
     def learn(self) -> None:
         """Find the echo in the last seconds and fit the room to it. Call it
@@ -86,31 +101,55 @@ class Echo:
             return
         first = last - len(mic)
         mic = mic - mic.mean()
+        shift = self._find(mic, first)
+        if shift is None or (fit := self._fit(mic, first, shift)) is None:
+            return
+        self._room, self._left = fit
+        self._shift = shift
+
+    def _find(self, mic: np.ndarray, first: int) -> int | None:
+        """Where in the voice these samples are, when there is an echo in them."""
+        last = first + len(mic)
         nominal = round((self._ref_t0 - self._mic_t0) * RATE)
         # Where in the voice is this? Phase only, so one loud vowel does not decide.
         base = first - nominal - LATE
         voice = self._voice(base, last - nominal + EARLY)
         if float(voice @ voice) < 1e-5 * len(voice):
-            return
+            return None
         n = 1 << (len(voice) + len(mic)).bit_length()
         cross = np.fft.rfft(voice, n) * np.conj(np.fft.rfft(mic, n))
         match = np.abs(np.fft.irfft(cross / (np.abs(cross) + 1e-9), n))[: EARLY + LATE]
         at = int(np.argmax(match))
         if match[at] < PEAK * np.median(match):
-            return
-        shift = first - (base + at)
+            return None
+        return first - (base + at)
+
+    def _fit(self, mic: np.ndarray, first: int, shift: int) -> tuple[np.ndarray, float] | None:
+        """The room that explains these samples best, and the share it leaves unexplained."""
         start = first - shift + LEAD
         x, N = self._voice(start, start + len(mic)), 2 * len(mic)
         if float(x @ x) < 1e-5 * len(x):
-            return
+            return None
         X, Y = np.fft.rfft(x, N), np.fft.rfft(mic, N)
         auto = np.fft.irfft(np.abs(X) ** 2, N)[:TAPS]
         cross = np.fft.irfft(Y * np.conj(X), N)[:TAPS]
         i = np.arange(TAPS)
         a = auto[np.abs(i[:, None] - i)]
         a[i, i] += auto[0] * 1e-3
-        self._room = np.linalg.solve(a, cross).astype("f4")
-        self._shift = shift
+        room = np.linalg.solve(a, cross).astype("f4")
+        rest = mic[TAPS:] - np.convolve(x, room)[TAPS : len(mic)]
+        return room, float(rest @ rest) / max(float(mic[TAPS:] @ mic[TAPS:]), 1e-9)
+
+    def someone_else(self, samples: int) -> bool:
+        """Whether the last `samples` hold more than Orbit's own voice."""
+        if self._shift is None:
+            return not self._ref_t0 or time.monotonic() - self._ref_t0 > FIND_S  # headphones
+        mic, last = self._mic[-max(samples, RATE // 2) :], self._heard
+        mic, first = mic - mic.mean(), last - len(mic)
+        fit = self._fit(mic, first, self._shift)
+        if fit is not None and fit[1] > OTHERS and (shift := self._find(mic, first)) is not None:
+            fit = self._fit(mic, first, shift)  # the playback slipped
+        return fit is None or fit[1] > OTHERS
 
 
 def to_16k(samples: np.ndarray) -> np.ndarray:

@@ -50,8 +50,8 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
 - Windows asks for administrator rights when it starts. It installs to Program
   Files with its own .NET and Python.
 - It shows what Orbit looks like, then asks for the language, the voice and the
-  AI, and downloads only what they need: Parakeet (English, 671 MB) or Whisper
-  (Hindi and others, 250 MB), Kokoro (354 MB), and Claude Code or Codex. Every
+  AI, and downloads only what they need: Parakeet (English, 671 MB), with
+  IndicConformer beside it for Hindi (197 MB), or Whisper (other languages, 250 MB), Kokoro (354 MB), and Claude Code or Codex. Every
   file is pinned by SHA-256; `setup_downloads.py` makes the list from the
   engine's own. Running the setup again fetches only what is missing.
 - Without a connection the rest is installed. Orbit downloads the speech model
@@ -74,6 +74,12 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
 
 The Claude sign-in is for your own PCs. Do not give the setup to other people
 with it: see "Everything else" below.
+
+Updates: the app looks at this repository's releases for a tag `windows-<version>`
+with the file `OrbitSetup-<version>.exe`, takes the newest one above its own
+version, checks the SHA-256 that GitHub lists for it, and runs it with
+`/SILENT /update=1`. So a release needs the version raised in `pyproject.toml`,
+that tag, and that file; drafts and pre-releases are ignored.
 
 ## The Orbit app (voice control)
 

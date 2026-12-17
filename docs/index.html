@@ -194,8 +194,8 @@ table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18p
 cd orbit
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[voice,local-stt,natural-voice]"
-.venv\Scripts\orbit speech-model install parakeet:v3    <em># English, fast</em>
-.venv\Scripts\orbit speech-model install whisper:small  <em># Hindi and others</em>
+.venv\Scripts\orbit speech-model install hindi-english:v1 <em># Hindi and English</em>
+.venv\Scripts\orbit speech-model install whisper:small    <em># others, slower</em>
 .venv\Scripts\python -m orbit.audio.tts                 <em># the natural voice</em>
 clients\windows\orbit-app.cmd</code></pre>
     <small>Orbit is early: it has been developed on one Windows 11 laptop, and ChatGPT, Gemini and DeepSeek have so far been tested only with stand-ins. Start in practice mode.</small>

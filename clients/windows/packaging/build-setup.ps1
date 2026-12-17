@@ -72,10 +72,10 @@ if (Test-Path -LiteralPath $Stage) { Remove-Item -LiteralPath $Stage -Recurse -F
 New-Item -ItemType Directory -Force -Path $Stage, $Cache, "$Stage\licenses" | Out-Null
 
 Write-Host "1/4 the app"
-& $Dotnet publish (Join-Path $Root "clients\windows\app\Orbit.csproj") -c Release -r win-x64 --self-contained true -nologo -v q `
+$Version = (Select-String -LiteralPath (Join-Path $Root "pyproject.toml") -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+& $Dotnet publish (Join-Path $Root "clients\windows\app\Orbit.csproj") -c Release -r win-x64 --self-contained true "-p:Version=$Version" -nologo -v q `
   -p:PublishReadyToRun=true -p:DebugType=None -p:DebugSymbols=false "-p:PathMap=$Root=orbit" -o $Stage
 Assert-Ok "the app's build"
-$Version = (Select-String -LiteralPath (Join-Path $Root "pyproject.toml") -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
 
 Write-Host "2/4 the engine"
 $PyDir = Join-Path $Stage "brain\python"

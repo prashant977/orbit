@@ -213,12 +213,13 @@ def test_language_follows_the_user(monkeypatch):
 def test_the_fastest_model_knows_the_language_and_is_downloaded(monkeypatch):
     monkeypatch.setattr(local_speech, "installed", lambda spec: True)
     assert local_speech.fastest("en") == local_speech.fastest("en-GB") == "parakeet:v3"
-    assert local_speech.fastest("hi") == local_speech.fastest("") == "whisper:small"
+    assert local_speech.fastest("hi") == local_speech.fastest("") == local_speech.BILINGUAL
+    assert local_speech.fastest("ta") == "whisper:small"
     monkeypatch.setattr(local_speech, "installed", lambda spec: spec == "whisper:small")
     assert local_speech.fastest("en") == "whisper:small"
     # Neither is there: the one to download.
     monkeypatch.setattr(local_speech, "installed", lambda spec: False)
-    assert local_speech.fastest("en") == "parakeet:v3" and local_speech.fastest("hi") == "whisper:small"
+    assert local_speech.fastest("en") == "parakeet:v3" and local_speech.fastest("ta") == "whisper:small"
 
 
 def test_what_the_setup_shipped_is_used_only_when_complete(files, monkeypatch, tmp_path):
@@ -229,3 +230,25 @@ def test_what_the_setup_shipped_is_used_only_when_complete(files, monkeypatch, t
     assert local_speech.model_dir(SPEC) == tmp_path / "models/tiny" and not local_speech.installed(SPEC)
     (ship / "vocab.txt").write_bytes(files["vocab.txt"])
     assert local_speech.model_dir(SPEC) == ship and local_speech.installed(SPEC)
+
+
+def test_two_models_listen_and_the_surer_one_counts(monkeypatch):
+    heard = {"parakeet:v3": ("Chrome Colo", -0.5), "indicconformer:hi": ("क्रोम खोलो", 0.0)}
+
+    class Fake:
+        sure = True
+
+        def __init__(self, spec):
+            self.spec = spec
+
+        def hear(self, pcm, rate, hint=""):
+            return heard[self.spec]
+
+    monkeypatch.setattr(local_speech, "problem", lambda spec: None)
+    monkeypatch.setattr(local_speech, "_load", lambda spec, sure: Fake(spec))
+    monkeypatch.setattr(local_speech, "_models", {})
+    assert local_speech.is_local(local_speech.BILINGUAL)
+    assert local_speech._run(local_speech.BILINGUAL, b"\0\0") == "क्रोम खोलो"
+    heard["parakeet:v3"], heard["indicconformer:hi"] = ("Go back.", -0.2), ("गो बैक", -0.36)
+    assert local_speech._run(local_speech.BILINGUAL, b"\0\0") == "Go back."
+    assert local_speech._hindi_bias("गो बैक") < local_speech._hindi_bias("वापस जाओ")

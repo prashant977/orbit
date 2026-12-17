@@ -147,3 +147,15 @@ yet; restart Claude Desktop to load the new server entry.
 - The MSI build/install and native Rust tests remain unverified: Cargo/Rust
   and the .NET SDK are unavailable here. Claude Desktop itself still needs a
   restart before it can load the renamed `orbit` server entry.
+
+## 0.3.0
+
+- Hindi and English without a setting: Parakeet and AI4Bharat's IndicConformer
+  hear every sentence and the surer one counts. Replies come in the language
+  that was spoken, and common commands said in Hindi run without a model.
+- Speech is told from noise by its sound (Silero VAD), not its loudness, so a
+  soft voice is heard. A sentence that is plainly unfinished gets more time, a
+  finished command less. The microphone stays open between requests.
+- Talking over a reply silences it at once and needs no wake word.
+- Orbit checks for updates, and OrbitSetup updates an installed copy without
+  asking everything again.

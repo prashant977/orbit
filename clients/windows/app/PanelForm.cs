@@ -66,6 +66,8 @@ internal sealed class PanelForm : Form
     private bool _resting; // "wait" or "rest": until the wake word
     private string _saying = "", _setup = ""; // _setup: what the chosen AI still needs
     private SettingsForm? _form; // while Settings is open
+    private readonly System.Windows.Forms.Timer _daily = new() { Interval = 60 * 1000 }; // the first look for a new version
+    private bool _updating;
     private int _sayingId;
     private bool _sapi; // Windows' voice is the one talking
 
@@ -100,6 +102,7 @@ internal sealed class PanelForm : Form
         _tray.ContextMenuStrip.Items.Add("Open or close the panel", null, (_, _) => Toggle());
         _tray.ContextMenuStrip.Items.Add("Stop what Orbit is doing", null, (_, _) => _engine.Send(new { cmd = "stop" }));
         _tray.ContextMenuStrip.Items.Add("Settings", null, (_, _) => OpenSettings());
+        _tray.ContextMenuStrip.Items.Add("Check for updates", null, (_, _) => Update(asked: true));
         _tray.ContextMenuStrip.Items.Add("Quit Orbit", null, (_, _) => Quit());
         _tray.MouseClick += (_, e) =>
         {
@@ -107,6 +110,13 @@ internal sealed class PanelForm : Form
                 Toggle();
         };
         _timer.Tick += (_, _) => Tick();
+        _daily.Tick += (_, _) =>
+        {
+            _daily.Interval = 24 * 3600 * 1000;
+            if (_settings.WantsUpdates && Updater.Possible)
+                Update(asked: false);
+        };
+        _daily.Start();
         _orb.Tapped += TalkClicked;
         _orb.Opened += Toggle;
         _orb.ContextMenuStrip = _tray.ContextMenuStrip;
@@ -210,6 +220,7 @@ internal sealed class PanelForm : Form
         if (disposing)
         {
             _timer.Dispose();
+            _daily.Dispose();
             _speech.Stop();
             _orb.Dispose();
             _guide.Dispose();
@@ -663,6 +674,7 @@ internal sealed class PanelForm : Form
                 break;
             case "wake":
                 var follow = Bool(e, "follow"); // the conversation goes on: leave the last answer up
+                StopTalking(); // the user cut in
                 _title.Text = follow ? "Go on, I'm listening" : "Yes?";
                 _resting = false;
                 _orb.Set(OrbState.Listening);
@@ -813,11 +825,58 @@ internal sealed class PanelForm : Form
         form.SignIn += SignIn;
         form.AskAccount += vendor => _engine.Send(new { cmd = "account", vendor });
         form.Hear += Preview;
+        form.CheckUpdates += () => Update(asked: true);
         var saved = form.ShowDialog() == DialogResult.OK;
         _form = null;
         _settingsOpen = false;
         if (saved || _restart)
             StartEngine();
+    }
+
+    /// <summary>Looks for a new version and, if the user wants it, installs it. `asked`: they pressed the button.</summary>
+    private async void Update(bool asked)
+    {
+        if (_updating)
+            return;
+        _updating = true;
+        try
+        {
+            IWin32Window? owner = _form;
+            void Show(string text) => MessageBox.Show(owner, text, "Orbit", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (await Updater.Check() is not { } release)
+            {
+                if (asked)
+                    Show($"You have the newest Orbit ({Updater.Current}).");
+                return;
+            }
+            if (!asked)
+            {
+                _orb.Say($"Orbit {release.Version} is out. Right-click me, then “Check for updates”.", 12);
+                return;
+            }
+            if (!Updater.Possible)
+            {
+                Program.Browse(Updater.Page);
+                return;
+            }
+            if (MessageBox.Show(owner, $"Orbit {release.Version} is out. You have {Updater.Current}.\n\nUpdate now? It downloads "
+                    + $"{release.Size / 1_000_000} MB, closes Orbit, and opens it again when it is done. Your settings stay.",
+                    "Update Orbit", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                return;
+            await Updater.Download(release, percent => _orb.Say($"Downloading Orbit {release.Version}: {percent}%", 0));
+            _form?.Close();
+            Quit(); // Main starts the setup
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException
+            or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            if (asked)
+                MessageBox.Show(_form, "The update did not work: " + ex.Message, "Orbit", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            _updating = false;
+        }
     }
 
     private void TrySave()

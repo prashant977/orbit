@@ -142,9 +142,13 @@ class NaturalVoice:
                         if stop.is_set():
                             return
                         play(samples[i : i + step], known[i * 2 // 3 : (i + step) * 2 // 3])
+                        while echo and echo.duck and not stop.is_set():  # someone talks: wait here
+                            play(np.zeros(step, "f4"), np.zeros(step * 2 // 3, "f4"))
                 stream.stop()  # plays out what is buffered
             finally:
                 done, stopped = not maker.is_alive(), stop.is_set()
+                if stopped and stream is not None:
+                    stream.abort()  # silent now, not when the maker is done
                 stop.set()
                 while not done:  # let the maker finish its sentence and leave
                     while not ready.empty():
@@ -152,7 +156,6 @@ class NaturalVoice:
                     maker.join(0.05)
                     done = not maker.is_alive()
                 if stream is not None:
-                    stream.abort() if stopped else None
                     stream.close()
 
 

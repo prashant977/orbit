@@ -37,6 +37,7 @@ internal static class Program
             }
             Application.Run(new PanelForm(python));
         }
+        Updater.Install(); // after the mutex: the setup waits for Orbit to be closed
     }
 
     /// <summary>Opens a web page in the user's browser, without passing on administrator rights.</summary>

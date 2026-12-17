@@ -13,7 +13,7 @@ stdin                                   stdout ("event")
   {"cmd": "confirm", "id": N, "yes": b}   confirm, confirm_closed
   {"cmd": "handsfree", "on": bool}        handsfree, wake, level
   {"cmd": "speaking", "on": bool}  the app is talking: do not listen to it
-  {"cmd": "speak", "id": N, "text", "voice"}  spoken: read out, or ok false. Meanwhile the wake word, "stop" or "wait" cut in
+  {"cmd": "speak", "id": N, "text", "voice"}  spoken: read out, or ok false. Anyone who talks meanwhile cuts in
   {"cmd": "hush"}  stop reading
   {"cmd": "text"...} also answers: show{shape, x, y, x2, y2, label}, marks for the app to draw
   {"cmd": "prefs", "effort", "instructions"}  sent once, right after the start
@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import zipfile
 from collections import deque
 from contextlib import aclosing
@@ -40,7 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote_plus
 
-from . import instant
+from . import hindi, instant
 from .commands import GRID, MAX_TYPE_CHARS, Command, describe_command, grid_to_frame, grid_to_px, parse_line, quote
 
 NO_SPEECH_S = 8.0  # a tap on the talk key gives up after this much silence
@@ -74,6 +75,10 @@ _P = {
     r"(?:take (?:a )?)?screen ?shot": ["press cmd+shift+s"],
     r"(?:open )?(?:the )?start menu": ["press cmd"],
     r"new line|next line": ["press return"],
+    r"(?:open )?(?:a )?new tab": ["press ctrl+t"],
+    r"go back|back": ["press alt+left"],
+    r"go forward": ["press alt+right"],
+    r"undo(?: (?:that|this|it))?": ["press ctrl+z"],
 }
 _PHRASES = [(re.compile(rx, re.I), lines) for rx, lines in _P.items()]
 _WINDOW = re.compile(r"(minimi[sz]e|maximi[sz]e|restore)(?: (?:this|the|it|current))?(?: window| app)?", re.I)
@@ -88,17 +93,20 @@ _SEARCH = [
 ]
 _DICTATE = re.compile(r"(?:dictate|write down)\s+(.+)", re.I)
 _TYPE = re.compile(r"type\s+(.+)", re.I)
-_STOP = re.compile(r"(?:stop|cancel|never ?mind|abort)(?: (?:that|it|everything))?", re.I)
+_STOP = re.compile(
+    r"(?:stop|cancel|never ?mind|abort)(?: (?:that|it|everything))?|(?:स्टॉप|कैंसल|कैंसिल|रद्द)(?: (?:करो|कर दो))?|रहने दो|बस करो|छोड़ो",
+    re.I,
+)
 # The wake word, with the ways Whisper spells it when it mishears.
-_ORBIT = r"orbits?|or bit|orbet|orbid|orbeat|ऑर्बिट|अर्बिट|अर्बित"
-_CALL = r"hey|hi|hello|ok|okay|listen|yo"  # said around it: "hey Orbit", "Orbit, listen"
+_ORBIT = r"orbits?|or bit|orbet|orbid|orbeat|(?:ऑ|ओ|अ|आ|औ)र् ?[बवभ](?:ि|ी|े|ै)+[टतडदठथ]्?"
+_CALL = r"hey|hi|hello|ok|okay|listen|yo|हे|हाय|है|हैलो|हेलो|सुनो|ओके|अरे"  # said around it: "hey Orbit", "Orbit, listen"
 ANYTHING = "*"  # wake setting: every sentence is a request
 WAKE_WAIT_S = 8.0  # after the wake word alone, how long the request may take to start
 FOLLOW_S = 90.0  # after a request, how long the next one needs no wake word
 # Ends the conversation: back to waiting for the wake word.
 _BYE = re.compile(
     r"(?:ok(?:ay)? )?(?:(?:no )?thank(?:s| you)(?: (?:so|very) much)?|(?:good)?bye(?: bye)?|that(?:'s| is|s) (?:all|it)|"
-    r"i'?m done)",
+    r"i'?m done|(?:ठीक है )?(?:धन्यवाद|शुक्रिया|थैंक यू)|अलविदा|बाय|बस इतना ही)",
     re.I,
 )
 # Quiet and idle until the wake word. Only as the whole sentence: "wait for the
@@ -107,15 +115,35 @@ _REST = re.compile(
     r"(?:ok(?:ay)? |no )?(?:please )?(?:(?:just )?(?:wait|hold on|hang on)(?: (?:a|one) (?:minute|moment|second|sec|bit))?|"
     r"(?:just )?(?:a|one|give me a) (?:minute|moment|second|sec)|"
     r"(?:(?:you can |now )?(?:take (?:a |some )?)?rest|relax|go (?:to )?(?:sleep|rest|idle|ideal)|sleep|stay idle|idle)|"
-    r"(?:be |keep |stay )?(?:quiet|silent)|shut up|stop (?:listening|talking)|रुको|रुकिए|चुप)(?: (?:now|please|for now|for a (?:while|bit|minute)))*",
+    r"(?:be |keep |stay )?(?:quiet|silent)|shut up|stop (?:listening|talking)|(?:रुको|रुकिए|रुक जाओ|एक मिनट(?: रुको)?|चुप(?: (?:रहो|हो जाओ|करो))?|शांत(?: रहो| हो जाओ)?|आराम करो|सो जाओ)(?: है)?)(?: (?:now|please|for now|for a (?:while|bit|minute)))*",
     re.I,
 )
 _PAUSE = re.compile(r"(?:please )?pause(?: (?:it|that|there|now|please|for (?:a|one) (?:minute|moment|second)))*", re.I)
 _GO_ON = re.compile(
-    r"(?:please )?(?:continue|go on|carry on|keep going|resume)(?: (?:now|please|it|that|the task))*", re.I
+    r"(?:please )?(?:continue|go on|carry on|keep going|resume|जारी रखो|आगे बढ़ो|चालू रखो)(?: (?:now|please|it|that|the task))*",
+    re.I,
 )
 # What Whisper makes of a cough or a hum.
-_NOISE = {"you", "hmm", "hm", "mm", "um", "uh", "ah", "oh", "so", "the"}
+_NOISE = {"you", "hmm", "hm", "mm", "um", "uh", "ah", "oh", "so", "the", "है", "हूँ", "हम", "अ", "आ", "ह", "उ", "हम्म"}
+# Opens a change to the request being worked on, so it needs no wake word.
+_CHANGE = re.compile(
+    r"(?:(?:no|not|wait|actually|instead|also|sorry|i (?:mean|meant|said))\b|(?:नहीं|अरे|मतलब|रुको|साथ में)(?:\s|$)).*\w",
+    re.I | re.S,
+)
+# A sentence that stops here goes on after a breath.
+_UNFINISHED = re.compile(
+    r"(?:^|\s)(?:and|or|but|the|a|an|to|for|of|in|on|at|with|from|my|your|is|are|because|if|then|that|about|called|named|"
+    r"और|या|लेकिन|को|का|की|के|में|से|पर|कि|मेरा|मेरी|मेरे|अपना|अपनी|अपने|जो|तो|फिर|नाम)$|"
+    r"^(?:(?:have|can|could|do|will|would) you|i (?:want|need)|please|मुझे|मैं|क्या|क्या तुम)$",
+    re.I,
+)
+# How long a silence ends a sentence: after a whole built-in command, as a
+# rule, and when more has to follow.
+DONE_MS, PAUSE_MS, WAIT_MS = 350, 650, 1400
+HELD_MS = 240  # a reply held back for nothing goes on after this much silence
+OVER_MS = 120  # so much speech while a reply is held back is the user's, not an echo
+# One word that says something, said over a reply.
+_SHORT = re.compile(r"(?:yes|yeah|no|nope|okay|ok|what|why|हाँ|हां|नहीं|ठीक है|क्या|क्यों)", re.I)
 
 
 # "Change your voice", "use a different voice": the app has the voices.
@@ -154,6 +182,7 @@ def _unmarked(reply: str) -> str:
 def strip_wake(text: str, wake: str = "") -> tuple[str, bool]:
     """The request without the wake word, and whether the word was there.
     `wake`: the user's own word or phrase, or "" for Orbit."""
+    text = unicodedata.normalize("NFC", text)
     own = r"[\W_]+".join(re.escape(w) for w in re.findall(r"\w+", wake))
     name = own or _ORBIT
     m = re.match(rf"\W*(?:(?:{_CALL})\W+)*(?:{name})(?!\w)(?:\W+(?:{_CALL})(?!\w))*[\s,.:!?]*", text, re.I)
@@ -172,6 +201,7 @@ class Plan:
 
 def quick_plan(text: str, *, app: str | None = None, last_scroll=None, now=None, has_model: bool = True) -> Plan | None:
     """The built-in command `text` asks for, or None (it needs the model)."""
+    text = hindi.english(text) or text
     request = instant._POLITE.sub("", text.strip())
     s = re.sub(r"[\s,]+please$", "", request.strip(" .!?"), flags=re.I).strip()
     if not s or "\n" in s:
@@ -190,6 +220,8 @@ def quick_plan(text: str, *, app: str | None = None, last_scroll=None, now=None,
     for rx, url in _SEARCH:
         if m := rx.fullmatch(s):
             return Plan("lines", ("open " + quote(url + quote_plus(m[1])),))
+    if s.lower() == "scroll":
+        text = "scroll down"
     intent = instant.match(text, last_scroll=last_scroll, now=now, platform="windows", app=app)
     if intent is None and (m := _OPEN.fullmatch(s)):
         intent = instant.match("open " + m[1], platform="windows", app=app)
@@ -218,19 +250,26 @@ _ASKS_NOW = re.compile(
 
 def instant_answer(text: str) -> str:
     """The time, the date or the battery, without a model; "" for the rest."""
+    asked = hindi.asks(text)
     m = _ASKS_NOW.fullmatch(text.strip(" .!?").replace("’", "'"))
-    if not m:
+    if not m and not asked:
         return ""
     now = time.localtime()
-    if m["time"] or m["time2"]:
+    if asked == "time":
+        return hindi.time_is(now)
+    if asked == "date":
+        return hindi.date_is(now)
+    if m and (m["time"] or m["time2"]):
         return f"It's {time.strftime('%I:%M %p', now).lstrip('0')}."
-    if not m["battery"]:
+    if m and not m["battery"]:
         return f"It's {time.strftime('%A', now)}, {now.tm_mday} {time.strftime('%B %Y', now)}."
     import ctypes
 
     power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: plugged in, flags, percent
     if sys.platform != "win32" or not ctypes.windll.kernel32.GetSystemPowerStatus(power) or power[2] > 100:
         return ""
+    if asked:
+        return hindi.battery_is(power[2], power[0] == 1)
     return f"You have {power[2]} percent{', and it is plugged in' if power[0] == 1 else ' left'}."
 
 
@@ -266,6 +305,64 @@ def take_stdin():
     return pipe
 
 
+class Microphone:
+    """The microphone, kept open for a moment between one listener and the
+    next: what is said while a command runs is waiting for the next listener
+    instead of lost. Opening it again would also take a tenth of a second."""
+
+    LINGER_S = 3.0
+
+    def __init__(self) -> None:
+        self._source = None  # audio.mic_chunks(), which queues what it hears
+        self._next: asyncio.Future | None = None
+        self._closer: asyncio.Task | None = None
+        self._listeners = 0
+
+    async def chunks(self):
+        from . import audio
+
+        if self._closer is not None:
+            self._closer.cancel()
+        self._listeners += 1
+        try:
+            while True:
+                if self._source is None:
+                    self._source = audio.mic_chunks()
+                if self._next is None:
+                    self._next = asyncio.ensure_future(self._source.__anext__())
+                    self._next.add_done_callback(lambda f: f.cancelled() or f.exception())  # looked at below, if ever
+                got = self._next
+                await asyncio.wait({got})  # a listener that is cancelled here leaves the source alone
+                self._next = None
+                try:
+                    chunk = got.result()
+                except StopAsyncIteration:
+                    self._source = None
+                    return
+                except BaseException:
+                    self._source = None
+                    raise
+                yield chunk
+        finally:
+            self._listeners -= 1
+            if self._source is not None and not self._listeners:
+                self._closer = asyncio.create_task(self._close_soon())
+
+    async def _close_soon(self) -> None:
+        await asyncio.sleep(self.LINGER_S)
+        if not self._listeners:
+            await self.close()
+
+    async def close(self) -> None:
+        """Let go of it, and of anything it heard that nobody took yet."""
+        source, waiting, self._source, self._next = self._source, self._next, None, None
+        if waiting is not None:
+            waiting.cancel()
+            await asyncio.gather(waiting, return_exceptions=True)
+        if source is not None:
+            await source.aclose()
+
+
 # ------------------------------------------------------------------- engine
 class Engine:
     def __init__(self, cfg, *, live: bool, wake: str = "", emit=None):
@@ -276,6 +373,8 @@ class Engine:
         self.stt = None
         self.job: asyncio.Task | None = None  # the request being heard or run
         self.hands: asyncio.Task | None = None
+        self.mic = Microphone()
+        self._barged = False  # the user is talking over a reply, which has been cut short
         self.hands_wanted = False
         self.awake_until = 0.0  # until then a request needs no wake word
         self._speaking = False  # the app is reading a reply aloud
@@ -294,6 +393,7 @@ class Engine:
         self.setup = ""  # what the chosen AI still needs: sign_in, install or key
         self._signing_in: asyncio.Task | None = None
         self._hush = threading.Event()  # stops what is being read out
+        self._early: str | None = None  # the transcript made before the recording ended
         self._requested = False  # this job got as far as a request
         self.finish = asyncio.Event()
         self.hold = False  # the talk key is down: pauses do not end the request
@@ -353,6 +453,7 @@ class Engine:
             self.killswitch.trigger("Orbit closed")
             for task in (warm, self.hands, self.job, self._signing_in):
                 await self._cancel(task)
+            await self.mic.close()
             self.monitor.stop()
             if self.claude is not None:
                 await self.claude.close()
@@ -370,7 +471,7 @@ class Engine:
         self.loop.call_soon_threadsafe(commands.put_nowait, None)
 
     async def _warm(self) -> None:
-        from .audio import local_speech, make_stt
+        from .audio import SpeechVAD, local_speech, make_stt
         from .audio.stt import missing_key
 
         spec = self.cfg.stt
@@ -379,6 +480,10 @@ class Engine:
         if fetch:
             # Typing works while the speech files come in.
             await asyncio.gather(self._start_agent(), self._start_tts())
+            spare = "whisper:small"
+            if spec != spare and local_speech.is_local(spec) and local_speech.installed(spare):
+                # Slower, but it can listen until the better one is here.
+                self.stt = make_stt(spare, self.cfg)
             self._ready()
             await self._fetch_speech(spec)
         try:
@@ -389,6 +494,7 @@ class Engine:
                 raise RuntimeError(f"no key for speech-to-text {stt.name}; pick the on-device model in Settings")
             if isinstance(stt, local_speech.LocalTranscription):
                 await stt.warm()
+                await asyncio.to_thread(SpeechVAD().feed, bytes(2048))
             self.stt = stt
         except Exception as exc:
             self.emit("error", message=f"Voice is off: {exc}")
@@ -583,6 +689,9 @@ class Engine:
             self._speaking = cmd.get("on") is True
             if self._speaking:
                 await self._cancel(self.hands)
+                await self.mic.close()
+            elif self._barged:
+                pass  # the user cut in and is being heard already
             elif not self.busy():
                 self._hear(follow=self.awake_until > 0 and not self.resting)
             elif self.desk is not None:
@@ -597,6 +706,7 @@ class Engine:
                 self.emit("idle")
                 return None
             await self._cancel(self.hands)
+            await self.mic.close()
             self.finish = asyncio.Event()
             self.hold = cmd.get("hold") is True
             self._talked, self.resting = True, False
@@ -679,7 +789,47 @@ class Engine:
             found = re.findall(r"[^\W_]+", s.lower())
             return f" {' '.join(found)} "
 
-        return words(text) in words(self._reading)
+        said, reading = words(text), words(self._reading)
+        if said in reading:
+            return True
+        # An echo is heard with mistakes: most of its words still match.
+        heard = said.split()
+        return len(heard) > 2 and sum(w in reading.split() for w in heard) >= 0.6 * len(heard)
+
+    def _patience(self, text: str) -> int:
+        """How long a silence after these words ends the sentence, in ms."""
+        request = self._request_in(text)
+        said = re.sub(r"[,.!?…।]+", "", request).strip()
+        if _UNFINISHED.search(said):
+            return WAIT_MS
+        if quick_plan(request) or any(rx.fullmatch(said) for rx in (_STOP, _REST, _PAUSE, _GO_ON, _BYE)):
+            return DONE_MS
+        if hindi.asks(request) or _ASKS_NOW.fullmatch(said):
+            return DONE_MS
+        return PAUSE_MS if len(said.split()) > 1 else WAIT_MS
+
+    def _means_something(self, text: str) -> bool:
+        """Whether a single word said over a reply is an answer or a command."""
+        request, woke = strip_wake(text, "" if self.wake == ANYTHING else self.wake)
+        said = re.sub(r"[,.!?…।]+", "", request).strip()
+        short = (_STOP, _REST, _PAUSE, _BYE, _SHORT)
+        return woke or any(rx.fullmatch(said) for rx in short) or quick_plan(request) is not None
+
+    @staticmethod
+    def _voiced(vad) -> bool | None:
+        """For EarlyTranscriber: None lets it go by loudness."""
+        from .audio.speech_vad import SpeechVAD
+
+        return vad.voiced if isinstance(vad, SpeechVAD) else None
+
+    def _ears(self, rate: int):
+        """What tells speech from the room: by its sound where the on-device
+        model's runtime is there to do it, else by its loudness."""
+        from . import audio
+        from .audio.local_speech import LocalTranscription
+
+        by_sound = rate == 16000 and isinstance(self.stt, LocalTranscription)
+        return (audio.SpeechVAD if by_sound else audio.EnergyVAD)(rate=rate)
 
     def _tell(self, text: str) -> None:
         """The user changed or added to the running request."""
@@ -700,7 +850,7 @@ class Engine:
             self.emit("result", status="silence", text="I did not hear anything. Check the microphone and try again.")
             return
         self.emit("processing")
-        text = await self._transcribe(pcm, rate)
+        text = await self._transcribe(pcm, rate, self._early)
         if not text:
             self.emit("result", status="silence", text="I could not make out any words.")
             return
@@ -734,24 +884,36 @@ class Engine:
 
     async def _capture(self) -> tuple[bytes, int]:
         """One utterance: until the key is let go (`self.hold`), else until a pause."""
-        from .audio import EnergyVAD, mic_chunks
+        from .audio import mic_chunks
+        from .audio.early import EarlyTranscriber
 
         vad, heard, buf, rate = None, False, bytearray(), 16000
+        early = self._early = None
         start = time.monotonic()
         async with aclosing(mic_chunks()) as chunks:
             async for pcm, rate in chunks:
                 if vad is None:
-                    vad = EnergyVAD(rate=rate)
+                    vad = self._ears(rate)
+                    if self.stt is not None and self._voice_is_local():
+                        early = EarlyTranscriber(self.stt, rate)
                     self.emit("listening")
                 buf += pcm
                 self._level(pcm)
                 kinds = {ev.kind for ev in vad.feed(pcm, emit_speech=False)}
                 heard = heard or "start" in kinds
+                if early is not None:
+                    early.feed(pcm, buf, self._voiced(vad))
+                    if so_far := early.peek():
+                        vad.hangover_ms = self._patience(so_far)
                 waited = time.monotonic() - start
                 if self.finish.is_set() or waited > MAX_LISTEN_S or (not self.hold and "end" in kinds):
                     break
                 if not self.hold and not heard and waited > NO_SPEECH_S:
                     break
+        if early is not None and heard:
+            self._early = await early.take()
+        elif early is not None:
+            early.cancel()
         return (bytes(buf) if heard else b""), rate
 
     async def _set_handsfree(self, on: bool) -> None:
@@ -764,29 +926,39 @@ class Engine:
             self._hear(follow=False)
         self.emit("handsfree", on=on)
 
+    def _barge_in(self) -> None:
+        """The user talks over the reply: stop it and hear them out, as on a call."""
+        self._barged = True
+        self._cut_in()
+        self.emit("wake", follow=True)
+
     async def _handsfree(self) -> None:
         """Hear the room; a sentence that starts with the wake word is a request.
         The word alone makes the next sentence one, and so does a request that
         just ended (`awake_until`). While a reply is read out, its sound is taken
-        out again, and only the wake word and "stop" or "wait" count."""
-        from .audio import EnergyVAD, mic_chunks
+        out again, and whoever talks over it is heard without the word."""
         from .audio.early import EarlyTranscriber
 
         vad, talking, n = None, False, 0
         early = None  # transcribes in the pause that ends a sentence, so that pause costs nothing
         echo = self._echo if self._speaking else None  # a new task takes over when the reading ends
+        over_ms = 0  # speech heard while the reply was held back
+        learning: asyncio.Task | None = None
+        cut_at = float("-inf")
         if echo:
             echo.listen()
         try:
-            async with aclosing(mic_chunks()) as chunks:
+            async with aclosing(self.mic.chunks()) as chunks:
                 async for pcm, rate in chunks:
-                    vad = vad or EnergyVAD(rate=rate)
+                    vad = vad or self._ears(rate)
                     masked, n = False, n + 1
                     if echo:
-                        vad.margin_db = 9.0  # what is left of the voice counts as noise and raises the bar
+                        # What is left of the voice counts as noise and raises the bar.
+                        vad.margin_db = vad.over_db = 9.0
                         pcm, masked = echo.heard(pcm)
-                        if n % 16 == 0 and not talking:
-                            await asyncio.to_thread(echo.learn)
+                        # Beside the listening: waiting for it would put the listener behind.
+                        if n % 16 == 0 and not talking and (learning is None or learning.done()):
+                            learning = asyncio.create_task(asyncio.to_thread(echo.learn))
                     else:
                         self._level(pcm)
                     if not echo and self.awake_until and not talking and time.monotonic() > self.awake_until:
@@ -797,38 +969,62 @@ class Engine:
                     events = vad.feed(pcm, emit_speech=False, masked=masked and not talking)
                     if early is not None:
                         done = next((ev.pcm for ev in events if ev.kind == "end"), None)
-                        early.feed(pcm, vad.utterance if done is None else done)
+                        early.feed(pcm, vad.utterance if done is None else done, self._voiced(vad))
+                        if so_far := early.peek():
+                            vad.hangover_ms = self._patience(so_far)
+                    if echo and talking and not self._barged:
+                        vad.hangover_ms = HELD_MS
+                    if echo and talking and not self._barged and echo.silent() and vad.voiced:
+                        over_ms += len(pcm) * 500 // rate
+                        if over_ms >= OVER_MS:
+                            self._barge_in()
                     for ev in events:
                         talking = ev.kind != "end"
-                        if ev.kind == "start" and not echo:
-                            early = EarlyTranscriber(self.stt, rate, noise_db=vad.noise_db)
+                        if ev.kind == "start":
+                            vad.hangover_ms, over_ms = PAUSE_MS, 0
+                            early = EarlyTranscriber(
+                                self.stt, rate, pause_ms=150 if echo else 200, noise_db=vad.noise_db
+                            )
                         if echo:
-                            echo.duck = True  # until it is clear what was said
+                            echo.duck = not self._barged  # silent at once, until it is clear who talks
                         if talking:
                             continue
                         ready = await early.take() if early is not None else None
                         early = None
                         text = await self._transcribe(ev.pcm, rate, ready)
+                        over = bool(echo)
                         if echo:
-                            echo.duck = False
-                        if echo and self._own_words(text):
-                            continue
-                        wake = "" if self.wake == ANYTHING and (self.resting or echo) else self.wake
-                        if wake == ANYTHING:
+                            nothing = text.strip(" .,!?…।").lower() in ("", *_NOISE) or self._own_words(text)
+                            mine = not self._barged and not echo.someone_else(len(ev.pcm) // 2)
+                            if not self._barged and (nothing or mine):
+                                echo.duck = False  # go on reading
+                                continue
+                            if not self._barged:
+                                self._barge_in()
+                            echo.duck, echo, self._barged = False, None, False
+                            vad, cut_at = None, time.monotonic()
+                            if not self.busy():
+                                self.awake_until = time.monotonic() + FOLLOW_S
+                            if nothing or len(text.split()) < 2 and not self._means_something(text):
+                                continue  # it was the user, but what? Orbit is listening now
+                        elif time.monotonic() - cut_at < 3 and self._own_words(text):
+                            continue  # the last of it
+                        wake = "" if self.wake == ANYTHING and self.resting else self.wake
+                        if over:
+                            request, woke = self._request_in(text), True
+                            if strip_wake(text, "" if wake == ANYTHING else wake) == ("", True):
+                                request = ""
+                        elif wake == ANYTHING:
                             # One word is as often a cough or the TV as a request.
                             request = self._request_in(text)
                             woke = len(text.split()) > 1 or quick_plan(request) is not None
                         else:
                             request, woke = strip_wake(text, wake)
-                            heard = request.strip(" .,!?…").lower()
-                            woke = woke or bool(not echo and self.awake_until and heard and heard not in _NOISE)
-                        said = re.sub(r"[,.!?…]+", "", request).strip()
+                            heard = request.strip(" .,!?…।").lower()
+                            woke = woke or bool(self.awake_until and heard and heard not in _NOISE)
+                            woke = woke or (self.busy() and bool(_CHANGE.match(request)))
+                        said = re.sub(r"[,.!?…।]+", "", request).strip()
                         rest = _REST.fullmatch(said)
-                        if echo and (woke or rest or _STOP.fullmatch(said)):
-                            self._cut_in()
-                            if not woke and not rest and not self.busy():  # "stop": and what now?
-                                self.awake_until = time.monotonic() + FOLLOW_S
-                                return
                         if self.busy():
                             if _STOP.fullmatch(said):
                                 self._stopping = asyncio.create_task(self.stop("You said stop"))
@@ -839,13 +1035,15 @@ class Engine:
                             if woke and said and self.desk is not None and not _BYE.fullmatch(said):
                                 self._tell(request)
                             continue
-                        if rest and (woke or echo):
+                        if rest and woke:
                             self._rest()
-                            if echo or not self.hands_wanted:
+                            if not self.hands_wanted:
                                 return
                             continue
                         if woke:
                             self.resting = False
+                        if over and _STOP.fullmatch(said):  # "stop": and what now?
+                            continue
                         if woke and (_BYE.fullmatch(said) or _STOP.fullmatch(said)):
                             if self.awake_until:
                                 self.awake_until = 0.0
@@ -856,10 +1054,8 @@ class Engine:
                         if woke and not request:
                             self.awake_until = time.monotonic() + WAKE_WAIT_S
                             self.emit("wake", follow=False)
-                            if echo:
-                                return
                             continue
-                        if woke and request and not self.busy():
+                        if woke and request:
                             self.emit("heard", text=request)
                             self._start(self.request(request))
                             return
@@ -868,6 +1064,9 @@ class Engine:
             self.emit("handsfree", on=False)
             self.emit("error", message=f"Hands-free stopped: {exc}")
         finally:
+            self._barged = False
+            if echo:
+                echo.duck = False
             if early is not None:
                 early.cancel()
 
@@ -935,7 +1134,7 @@ class Engine:
 
         self._requested = True
         self._said.append(text)
-        said = re.sub(r"[,.!?…]+", "", text).strip()
+        said = re.sub(r"[,.!?…।]+", "", text).strip()
         if _REST.fullmatch(said):
             self._rest()
             return

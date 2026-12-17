@@ -5,8 +5,12 @@
 
 #ifdef Trial
   #define Shown "Orbit setup trial"
+  #define Folder "Orbit setup trial"
+  #define UninstallId "OrbitSetupTrial"
 #else
   #define Shown "Orbit"
+  #define Folder "Orbit"
+  #define UninstallId "{7E0B6D3B-2C0F-4B0E-9E55-6B1F0A3C7D21}"
 #endif
 #define TaskName Shown + " (administrator)"
 #define Frames 36
@@ -41,6 +45,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
 SetupIconFile=..\voice-ui\orbit.ico
+; Windows keeps old icons until it is told that something changed.
+ChangesAssociations=yes
 UninstallDisplayIcon={app}\Orbit.exe
 ; The app's own look: dark, with its orb.
 WizardStyle=modern dark hidebevels
@@ -70,6 +76,7 @@ FinishedLabelNoIcons=Orbit opens as a glass ball at the corner of your screen. I
 Name: admin; Description: "Give Orbit administrator rights without asking at every start"; GroupDescription: "Lets it work in windows such as Task Manager. What Orbit does by mistake, or is tricked into by text on your screen, can then affect all of Windows. You can turn this off in Orbit's settings."
 Name: startup; Description: "Start Orbit when I sign in to Windows"; GroupDescription: "Other:"; Flags: unchecked
 Name: desktopicon; Description: "Put Orbit on the desktop"; GroupDescription: "Other:"
+Name: updates; Description: "Tell me when a new version of Orbit is out"; GroupDescription: "Other:"
 
 [InstallDelete]
 ; Files an older version had and this one does not.
@@ -78,10 +85,12 @@ Type: filesandordirs; Name: "{app}\brain"
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "pictures\*.png"; Flags: dontcopy
+; Under a name of its own: for Orbit.exe Windows may go on showing the icon of an older version.
+Source: "..\voice-ui\orbit.ico"; DestDir: "{app}"; DestName: "orbit-orb.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#Shown}"; Filename: "{app}\Orbit.exe"
-Name: "{autodesktop}\{#Shown}"; Filename: "{app}\Orbit.exe"; Tasks: desktopicon
+Name: "{autoprograms}\{#Shown}"; Filename: "{app}\Orbit.exe"; IconFilename: "{app}\orbit-orb.ico"
+Name: "{autodesktop}\{#Shown}"; Filename: "{app}\Orbit.exe"; IconFilename: "{app}\orbit-orb.ico"; Tasks: desktopicon
 
 [Registry]
 Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Shown}"; ValueData: """{app}\Orbit.exe"""; Tasks: startup; Flags: uninsdeletevalue
@@ -89,6 +98,8 @@ Root: HKA; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "
 
 [Run]
 Filename: "{app}\Orbit.exe"; Description: "Open Orbit and set it up"; Flags: postinstall nowait runasoriginaluser skipifsilent
+; The app's own "Update now" closed it: open it again.
+Filename: "{app}\Orbit.exe"; Flags: nowait runasoriginaluser; Check: FromApp
 
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/delete /f /tn ""{#TaskName}"""; Flags: runhidden; RunOnceId: "AdminTask"
@@ -136,7 +147,9 @@ type
   end;
 
 var
-  Tour, VoicePage, AiPage: TWizardPage;
+  Tour, VoicePage, AiPage, UpdatePage: TWizardPage;
+  UpdateIt, ChangeIt: TNewRadioButton;
+  Had: String; { the version that is installed, or empty }
   Frames: array of TBitmapImage;
   Orbs: array of TBitmapImage;
   OrbPages: array of Integer;
@@ -247,13 +260,47 @@ begin
   Result := 0;
 end;
 
+{ An installed Orbit: its version, and what was chosen for it. }
+function Installed(var Version, Choices: String): Boolean;
+var
+  Folder: String;
+  Text: AnsiString;
+begin
+  Folder := ExpandConstant('{autopf}\{#Folder}\');
+  Result := FileExists(Folder + 'Orbit.exe') and LoadStringFromFile(Folder + 'setup.json', Text);
+  if not Result then
+    Exit;
+  Choices := String(Text);
+  if not RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#UninstallId}_is1', 'DisplayVersion', Version) then
+    Version := 'an earlier version';
+end;
+
+function Updating: Boolean;
+begin
+  Result := (Had <> '') and UpdateIt.Checked;
+end;
+
+function FromApp: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:update|0}') = '1');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if PageID = UpdatePage.ID then
+    Result := Had = ''
+  else if (PageID = Tour.ID) or (PageID = VoicePage.ID) or (PageID = AiPage.ID) or (PageID = wpSelectTasks) then
+    Result := Updating;
+end;
+
 function Language: String;
 begin
   case Chosen(Languages) of
-    1: Result := 'hi';
-    2: Result := 'auto';
+    1: Result := 'en';
+    2: Result := 'other';
   else
-    Result := 'en';
+    Result := 'auto';
   end;
 end;
 
@@ -272,7 +319,9 @@ var
   Mb: Integer;
   Text: String;
 begin
-  if Language = 'en' then Mb := 671 else Mb := 250;
+  Mb := 868;
+  if Language = 'en' then Mb := 671;
+  if Language = 'other' then Mb := 250;
   if Natural.Checked then Mb := Mb + 354;
   if Ai = 'claude-code' then Mb := Mb + 300;
   if Ai = 'chatgpt' then Mb := Mb + 170;
@@ -281,6 +330,8 @@ begin
   else
     Text := IntToStr(Mb) + ' MB';
   Text := 'To download: about ' + Text + '. Parts this PC already has are skipped.';
+  if VoiceSize = nil then
+    Exit; { the pages are still being made }
   VoiceSize.Caption := Text;
   AiSize.Caption := Text;
 end;
@@ -300,7 +351,7 @@ end;
 procedure InitializeWizard;
 var
   I, Side: Integer;
-  Name, Speak, Use: String;
+  Name, Speak, Use, Old, Kokoro: String;
 begin
   SetArrayLength(Frames, {#Frames});
   for I := 0 to {#Frames} - 1 do begin
@@ -315,7 +366,14 @@ begin
   Page := CreateDownloadPage('Getting your parts', 'Downloading what you chose. Orbit checks every file before it uses it.', nil);
   Page.ShowBaseNameInsteadOfUrl := True;
 
-  Tour := CreateCustomPage(wpWelcome, 'What Orbit looks like', 'Pick one to see it.');
+  Had := '';
+  if not Installed(Had, Old) then
+    Old := '';
+  UpdatePage := CreateCustomPage(wpWelcome, 'Orbit is already on this PC', 'You have ' + Had + '. This setup brings {#Version}.');
+  UpdateIt := AddChoice(UpdatePage, 'Update Orbit', 'Keeps your settings, sign-in, memory and choices. Downloads only what is new.', 0, True);
+  ChangeIt := AddChoice(UpdatePage, 'Update and change my choices', 'Asks again which languages you speak, which voice and which AI to use.', ScaleY(54), False);
+
+  Tour := CreateCustomPage(UpdatePage.ID, 'What Orbit looks like', 'Pick one to see it.');
   ShotText := AddText(Tour.Surface, '', Tour.SurfaceHeight - ScaleY(40), ScaleX(156));
   ShotText.Height := ScaleY(40);
   AddShot('It listens', 'Say “Orbit” and what you want. The ball moves with your voice, which is turned into text on this PC.', 'tour-listen.png');
@@ -325,23 +383,32 @@ begin
   AddShot('The panel', 'Double tap the ball to type instead, or to open the settings.', 'panel-ready.png');
   ShowShot(0);
 
-  Speak := ExpandConstant('{param:speak|en}');
+  { What was chosen the last time is chosen again. }
+  Speak := 'auto';
+  if Pos('"language": "en"', Old) > 0 then Speak := 'en';
+  if Pos('"language": "other"', Old) > 0 then Speak := 'other';
+  Speak := ExpandConstant('{param:speak|' + Speak + '}');
+  Kokoro := '1';
+  if (Old <> '') and not DirExists(ExpandConstant('{autopf}\{#Folder}\models\kokoro')) then Kokoro := '0';
   VoicePage := CreateCustomPage(Tour.ID, 'How do you speak to it?', 'This picks the speech model. You can change it later in Orbit’s settings.');
   SetArrayLength(Languages, 3);
-  Languages[0] := AddChoice(VoicePage, 'English', 'The fastest: understood in under a second on most PCs. 671 MB.', 0, Speak = 'en');
-  Languages[1] := AddChoice(VoicePage, 'Hindi', 'Takes a few seconds for each request. 250 MB.', ScaleY(54), Speak = 'hi');
-  Languages[2] := AddChoice(VoicePage, 'Several languages', 'Orbit works out which one you speak. Takes a few seconds for each request. 250 MB.', ScaleY(108), Speak = 'auto');
+  Languages[0] := AddChoice(VoicePage, 'Hindi and English', 'Speak either one, or both mixed: Orbit understands and answers in the same language. 868 MB.', 0, (Speak <> 'en') and (Speak <> 'other'));
+  Languages[1] := AddChoice(VoicePage, 'English', 'Understood in under a second on most PCs. 671 MB.', ScaleY(54), Speak = 'en');
+  Languages[2] := AddChoice(VoicePage, 'Another language', 'Orbit works out which one you speak. Takes a few seconds for each request. 250 MB.', ScaleY(108), Speak = 'other');
   Natural := TNewCheckBox.Create(WizardForm);
   Natural.Parent := VoicePage.Surface;
   Natural.SetBounds(0, ScaleY(170), VoicePage.SurfaceWidth, ScaleY(21));
   Natural.Caption := 'A natural voice for its answers';
   Natural.Font.Style := [fsBold];
-  Natural.Checked := ExpandConstant('{param:voice|1}') = '1';
+  Natural.Checked := ExpandConstant('{param:voice|' + Kokoro + '}') = '1';
   Natural.OnClick := @Sizes;
   AddText(VoicePage.Surface, 'Eight voices that run on this PC. 354 MB. Without it, Orbit uses the voice that comes with Windows.', ScaleY(192), ScaleX(19));
   VoiceSize := AddText(VoicePage.Surface, '', VoicePage.SurfaceHeight - ScaleY(20), 0);
 
-  Use := ExpandConstant('{param:ai|claude}');
+  Use := 'claude';
+  if Pos('"ai": "chatgpt"', Old) > 0 then Use := 'chatgpt';
+  if Pos('"ai": "gemini"', Old) > 0 then Use := 'key';
+  Use := ExpandConstant('{param:ai|' + Use + '}');
   AiPage := CreateCustomPage(VoicePage.ID, 'Which AI should it use?', 'Orbit helps you connect it after the installation. You can change it later.');
   SetArrayLength(Ais, 3);
   Ais[0] := AddChoice(AiPage, 'Claude', 'Sign in with your own Claude plan. Downloads Claude Code from Anthropic, about 300 MB.', 0, Use = 'claude');
@@ -371,7 +438,8 @@ begin
   if CurPageID <> wpReady then
     Exit;
   Page.Clear;
-  if Language = 'en' then AddPart('parakeet') else AddPart('whisper');
+  if Language = 'other' then AddPart('whisper') else AddPart('parakeet');
+  if Language = 'auto' then AddPart('hindi');
   if Natural.Checked then AddPart('voice');
   if Ai = 'claude-code' then AddPart('claude');
   if Ai = 'chatgpt' then AddPart('codex');
@@ -466,11 +534,13 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
+  Updates: String;
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  if WizardIsTaskSelected('updates') then Updates := 'true' else Updates := 'false';
   { The app's first start begins with these choices. }
-  SaveStringToFile(ExpandConstant('{app}\setup.json'), '{"language": "' + Language + '", "ai": "' + Ai + '"}', False);
+  SaveStringToFile(ExpandConstant('{app}\setup.json'), '{"language": "' + Language + '", "ai": "' + Ai + '", "updates": ' + Updates + '}', False);
   if Fetched('codex.tgz') then
     UnpackCodex;
   if WizardIsTaskSelected('admin') then

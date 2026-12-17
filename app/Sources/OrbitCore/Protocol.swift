@@ -692,7 +692,7 @@ public struct ErrorEvent: Codable, Equatable, Sendable {
 }
 
 public enum Orbit {
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
     public static let clientName = "Orbit.app/0.2"
     /// Value put in kCGEventSourceUserData on every event Orbit posts, so the
     /// listen-only tap can tell agent input from user input. Same as the Python core.

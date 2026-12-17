@@ -2,6 +2,7 @@
 
 import asyncio
 import sys
+from contextlib import aclosing
 from types import SimpleNamespace
 
 import pytest
@@ -469,6 +470,9 @@ class Echo:
 
     def listen(self): ...
     def learn(self): ...
+    def someone_else(self, samples):
+        return True
+
     def heard(self, pcm):
         return pcm, False
 
@@ -476,7 +480,9 @@ class Echo:
 @pytest.mark.parametrize(
     "heard, requests, cut",
     [
-        (["sunny with a light breeze", "some film dialogue"], [], False),
+        (["sunny with a light breeze", "a sunny with light breeze", "hmm"], [], False),
+        (["क्रोम खोलो"], ["क्रोम खोलो"], True),  # as on a call: no wake word
+        (["No."], ["No."], True),
         (["Orbit, open Chrome"], ["open Chrome"], True),
         (["Stop."], [], True),
         (["wait"], [], True),
@@ -605,3 +611,140 @@ def test_a_missing_speech_model_is_downloaded_while_typing_works(monkeypatch):
     assert [f["voice"] for e, f in events if e == "ready"] == [False, True]
     assert tries == ["whisper:small"] * 2 and ("loading", {"text": "Downloading speech: 50%"}) in events
     assert not [f for e, f in events if e == "error"]
+
+
+@pytest.mark.parametrize(
+    "said, plan",
+    [
+        ("क्रोम खोलो।", "open chrome"),
+        ("यूट्यूब खॉलो", "open youtube"),
+        ("नीचे स्क्रॉल करो", "scroll down"),
+        ("आवाज़ थोड़ा कम करो", ""),
+        ("आवाज़ कम करो।", "volume down"),
+        ("स्क्रीनशॉट लो है", "take a screenshot"),
+        ("गो बैक", "go back"),
+        ("न्यू टैब", "new tab"),
+        ("यूट्यूब पर अरिजीत सिंह के गाने खोजो", "search youtube for अरिजीत सिंह के गाने"),
+        ("मेरी रिपोर्ट खोलो", ""),  # the model knows which one
+        ("नीचे वाला बटन दबाओ", ""),
+        ("open Chrome", ""),
+    ],
+)
+def test_hindi_commands_run_without_a_model(said, plan):
+    from orbit import hindi
+
+    assert hindi.english(said) == plan
+    if plan:
+        assert desktop.quick_plan(said) is not None
+
+
+def test_hindi_questions_are_answered_in_hindi():
+    import time
+
+    from orbit import hindi
+
+    at = time.struct_time((2026, 12, 17, 16, 5, 0, 3, 351, 0))
+    assert hindi.time_is(at) == "शाम के 4 बजकर 5 मिनट हुए हैं।"
+    assert hindi.date_is(at) == "आज गुरुवार है, 17 दिसंबर 2026।"
+    assert desktop.instant_answer("कितने बजे हैं?").endswith("हैं।")
+    assert desktop.instant_answer("what time is it?").startswith("It's")
+    assert desktop.strip_wake("ऑर्बिड, नोटपैड खोलो") == ("नोटपैड खोलो", True)
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_whoever_goes_on_talking_when_orbit_is_silent_is_the_user(monkeypatch, silent):
+    from orbit import audio
+
+    e, events = engine()
+    e.hands_wanted = e._speaking = True
+    e._reading, ran = "It is sunny.", []
+
+    class Room(Echo):
+        def silent(self):
+            return silent
+
+        def someone_else(self, samples):
+            return False
+
+    e._echo = Room()
+
+    class Vad:
+        voiced, n, noise_db = True, 0, -60.0
+
+        def __init__(self, rate): ...
+        def utterance(self):
+            return b""
+
+        def feed(self, pcm, emit_speech, masked=False):
+            self.n += 1
+            kind = {1: "start", 8: "end"}.get(self.n)
+            return [SimpleNamespace(kind=kind, pcm=pcm)] if kind else []
+
+    async def mic():
+        for _ in range(8):
+            yield bytes(960), 16000
+
+    async def transcribe(pcm, rate, ready=None):
+        return "tell me about tomorrow"
+
+    async def request(text):
+        ran.append(text)
+
+    monkeypatch.setattr(audio, "EnergyVAD", Vad)
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    e._transcribe, e.request = transcribe, request
+
+    async def go():
+        await e._handsfree()
+        if e.job:
+            await e.job
+
+    asyncio.run(go())
+    assert e._hush.is_set() is silent and e._echo.duck is False
+    assert ran == (["tell me about tomorrow"] if silent else [])
+    assert (("wake", {"follow": True}) in events) is silent
+
+
+def test_an_unfinished_sentence_gets_more_time():
+    e, _ = engine()
+    for text in ("Open the", "मुझे", "Have you", "send it to", "क्रोम और"):
+        assert e._patience(text) == desktop.WAIT_MS, text
+    for text in ("scroll down", "क्रोम खोलो", "stop", "what time is it"):
+        assert e._patience(text) == desktop.DONE_MS, text
+    assert e._patience("write a poem about the sea") == desktop.PAUSE_MS
+
+
+def test_the_microphone_stays_open_between_listeners(monkeypatch):
+    from orbit import audio
+
+    opened, closed = [], []
+
+    async def mic():
+        opened.append(1)
+        try:
+            for i in range(10):
+                await asyncio.sleep(0)
+                yield bytes([i, 0]), 16000
+        finally:
+            closed.append(1)
+
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+
+    async def take(m, n):
+        got = []
+        async with aclosing(m.chunks()) as chunks:
+            async for pcm, _ in chunks:
+                got.append(pcm[0])
+                if len(got) == n:
+                    break
+        return got
+
+    async def go():
+        m = desktop.Microphone()
+        assert await take(m, 3) == [0, 1, 2]
+        assert await take(m, 2) == [3, 4]  # nothing lost, nothing heard twice
+        await m.close()
+        assert closed and await take(m, 1) == [0]
+
+    asyncio.run(go())
+    assert len(opened) == 2

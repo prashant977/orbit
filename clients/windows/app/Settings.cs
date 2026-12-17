@@ -32,6 +32,9 @@ internal sealed class Settings
 
     public const string ClaudePlan = "claude-code:claude-sonnet-5-5";
 
+    /// <summary>Look once a day for a new version; null: as chosen in the setup.</summary>
+    public bool? Updates { get; set; }
+
     /// <summary>"vendor:model".</summary>
     public string Provider { get; set; } = ClaudePlan;
 
@@ -55,7 +58,9 @@ internal sealed class Settings
 
     /// <summary>When replies are read aloud.</summary>
     public string Speak { get; set; } = Needed;
-    public string Language { get; set; } = "en";
+
+    /// <summary>"auto": Hindi and English, whichever is spoken; "en"; "other": any language, slower.</summary>
+    public string Language { get; set; } = "auto";
 
     /// <summary>A trial run changes nothing the user saved.</summary>
     internal static bool ReadOnly { get; set; }
@@ -78,6 +83,25 @@ internal sealed class Settings
         }
     }
 
+    /// <summary>Whether to look for new versions: the choice in Settings, else the one made in the setup.</summary>
+    public bool WantsUpdates
+    {
+        get
+        {
+            if (Updates is { } chosen)
+                return chosen;
+            try
+            {
+                using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "setup.json")));
+                return file.RootElement.TryGetProperty("updates", out var on) && on.ValueKind == JsonValueKind.True;
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>First start: what was picked in the setup, which wrote it next to the app.</summary>
     private static Settings Chosen()
     {
@@ -85,7 +109,7 @@ internal sealed class Settings
         try
         {
             using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "setup.json")));
-            if (file.RootElement.GetProperty("language").GetString() is "en" or "hi" or "auto")
+            if (file.RootElement.GetProperty("language").GetString() is "en" or "other")
                 fresh.Language = file.RootElement.GetProperty("language").GetString()!;
             if (VendorOf(file.RootElement.GetProperty("ai").GetString() ?? "") is { Models.Length: > 0 } vendor)
                 fresh.Provider = $"{vendor.Id}:{vendor.Models[0]}";
@@ -132,15 +156,19 @@ internal sealed class SettingsForm : Form
 
     private readonly CheckBox _full = new() { Text = "Full access: never ask for permission", AutoSize = true };
     private readonly CheckBox _admin = new() { Text = "Run as administrator", AutoSize = true };
+    private readonly CheckBox _updates = new() { Text = "Tell me when a new version is out", AutoSize = true };
     private readonly Button _hear = new() { Text = "Listen", AutoSize = true };
     private readonly Control _first;
-    private bool _adminWas;
+    private bool _adminWas, _updatesWere;
 
     /// <summary>The Sign in button was pressed, for this service.</summary>
     public event Action<string>? SignIn;
 
     /// <summary>Another service was chosen: ask how its sign-in stands.</summary>
     public event Action<string>? AskAccount;
+
+    /// <summary>The user asks for a new version.</summary>
+    public event Action? CheckUpdates;
 
     /// <summary>Let the user hear this voice.</summary>
     public event Action<string>? Hear;
@@ -280,6 +308,17 @@ internal sealed class SettingsForm : Form
         Wide(grid, _instructions);
         Wide(grid, Note("Rules and preferences Orbit always follows, such as “call me Sam”, “use Chrome, not Edge” or "
             + "“keep answers very short”. It also remembers what you tell it: “remember that…”, “when I say X I mean Y”, “say X like Y”, “forget that…”."));
+        if (!setup)
+        {
+            grid = Tab("Updates");
+            Wide(grid, new Label { Text = $"Orbit {Updater.Current}", AutoSize = true, Font = new Font("Segoe UI Semibold", 14), Margin = new Padding(3, 4, 0, 10) });
+            var check = new Button { Text = "Check for updates", AutoSize = true, Margin = new Padding(3, 3, 3, 10) };
+            check.Click += (_, _) => CheckUpdates?.Invoke();
+            Wide(grid, check);
+            Wide(grid, _updates);
+            Wide(grid, Note("Orbit then looks on its GitHub page once a day. It sends nothing about you, and asks before it installs anything. "
+                + "An update keeps your settings, sign-in, memory and voice."));
+        }
 
         var save = new Button { Text = setup ? "Next" : "Save", AutoSize = true };
         var cancel = new Button { Text = setup ? "Later" : "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true };
@@ -330,7 +369,7 @@ internal sealed class SettingsForm : Form
             _model.SelectedItem = parts[1];
         }
 
-        Choice[] languages = [new("en", "English"), new("hi", "Hindi"), new("auto", "Detect automatically")];
+        Choice[] languages = [new("auto", "Hindi and English"), new("en", "English"), new("other", "Another language (slower)")];
         _language.Items.AddRange(languages);
         _language.SelectedIndex = Math.Max(0, Array.FindIndex(languages, l => l.Id == settings.Language));
         _wake.Items.AddRange([DefaultWake, Anything]);
@@ -348,6 +387,7 @@ internal sealed class SettingsForm : Form
         _effort.Items.AddRange([new Choice("low", "Quick (uses the least of your plan)"), new Choice("medium", "Balanced"), new Choice("high", "Thorough (slower)")]);
         _effort.SelectedIndex = settings.Effort switch { "low" => 0, "high" => 2, _ => 1 };
         _instructions.Text = settings.Instructions;
+        _updates.Checked = _updatesWere = settings.WantsUpdates;
     }
 
     private Vendor Selected => Settings.Vendors[_vendor.SelectedIndex];
@@ -395,6 +435,8 @@ internal sealed class SettingsForm : Form
             _settings.FullAccess = _live.Checked && _full.Checked;
             if (_admin.Checked != _adminWas)
                 _settings.Admin = _admin.Checked;
+            if (_updates.Checked != _updatesWere)
+                _settings.Updates = _updates.Checked;
             _settings.Effort = ((Choice)_effort.SelectedItem!).Id;
             _settings.Instructions = _instructions.Text.Trim();
             _settings.Save();

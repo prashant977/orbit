@@ -1,7 +1,9 @@
 """Speech-to-text on this computer: a small catalog of open models, run by
 ONNX Runtime on the CPU through onnx-asr.
 
-Specs: `parakeet:v3`, `canary:180m-flash`, `whisper:small`, `whisper:turbo`.
+Specs: `parakeet:v3`, `canary:180m-flash`, `indicconformer:hi`, `whisper:small`,
+`whisper:turbo`, and `hindi-english:v1`, which runs Parakeet and IndicConformer
+on every utterance and keeps the one that is surer of what it heard.
 A model is fetched once with `orbit speech-model install <spec>`, pinned to
 one revision and checked against the hashes below. After that nothing leaves
 the machine to transcribe.
@@ -24,6 +26,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
@@ -169,23 +172,47 @@ MODELS = {
         "whisper",
         "quantized",
     ),
+    "indicconformer:hi": LocalModel(
+        "indicconformer-hindi-int8",
+        "meetsync/indic-conformer-onnx-sherpa",
+        "e19ba0d2f49c243fe4ce79ae3334526a03e753ae",
+        {
+            "tokens.txt": ("tokens.txt", 73238, "743aeb755c4489bc734a6705578552b072ffb45055aeeb5db19ae7761a424882"),
+            "model.int8.onnx": (
+                "model.int8.onnx",
+                196977855,
+                "b99a01834cd1a72cd9be682a0b9543df6b152ef7dfceba88d3dbf59fbb77075d",
+            ),
+        },
+        "indic-ctc",
+        "int8",
+    ),
 }
 DEFAULT = "parakeet:v3"
+BILINGUAL = "hindi-english:v1"
+# A spec made of several models: all hear the utterance, the surest one counts.
+TOGETHER = {BILINGUAL: ("parakeet:v3", "indicconformer:hi")}
+
+
+def parts(spec: str) -> tuple[str, ...]:
+    return TOGETHER.get(spec, (spec,))
 
 
 def fastest(language_code: str) -> str:
-    """The quickest downloaded model for a spoken language. Whisper always works
-    through a 30 second window, so a two word command takes it seconds; Parakeet
-    takes a fraction of one, but does not know every language (Hindi, for one).
-    With neither downloaded, the one to download."""
+    """The quickest good model for a spoken language; "" is English and Hindi,
+    whichever is spoken. Whisper always works through a 30 second window, so a
+    two word command takes it seconds; the others take a fraction of one. It
+    knows the languages they do not."""
     code = language_code.replace("_", "-").split("-")[0].lower()
+    if code in ("", "auto", "hi"):
+        return BILINGUAL
     if code in PARAKEET_LANGUAGES and (installed("parakeet:v3") or not installed("whisper:small")):
         return "parakeet:v3"
     return "whisper:small"
 
 
 def is_local(spec: str) -> bool:
-    return spec in MODELS
+    return spec in MODELS or spec in TOGETHER
 
 
 def models_root() -> Path:
@@ -247,6 +274,8 @@ def problem(spec: str) -> str | None:
 
 def installed(spec: str) -> bool:
     """Sizes only: the hashes were checked when the files were written."""
+    if spec in TOGETHER:
+        return all(installed(part) for part in parts(spec))
     folder = model_dir(spec)
     return all(
         (folder / n).is_file() and (folder / n).stat().st_size == size for n, (_, size, _) in MODELS[spec].files.items()
@@ -262,6 +291,18 @@ def install(
 ) -> Path:
     """Copy or download the model. A file appears under its name only after
     its hash matched, so a stopped download never looks installed."""
+    if spec in TOGETHER:
+        missing = [p for p in parts(spec) if not installed(p)]
+        sizes = [sum(size for _, size, _ in MODELS[p].files.values()) for p in missing]
+        for i, part in enumerate(missing):
+            before, size = sum(sizes[:i]), sizes[i]
+            install(
+                part,
+                lambda done, before=before, size=size: progress((before + done * size) / sum(sizes)),
+                copies=copies,
+                http=http,
+            )
+        return models_root()
     model = MODELS[spec]
     folder = model_dir(spec)
     try:
@@ -329,6 +370,10 @@ def install(
 
 
 def remove(spec: str) -> None:
+    if spec in TOGETHER:
+        for part in parts(spec):
+            remove(part)
+        return
     folder = model_dir(spec)
     try:
         shutil.rmtree(folder)
@@ -356,52 +401,149 @@ def language(supported: tuple[str, ...]) -> str:
     return supported[0]
 
 
+def _options():
+    import onnxruntime as ort
+
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = min(THREADS, os.cpu_count() or 1)
+    opts.log_severity_level = 3
+    return opts
+
+
 class Model:
-    def __init__(self, spec: str):
+    sure = False
+
+    def __init__(self, spec: str, sure: bool = False):
+        """`sure`: also tell how sure it is of each transcript (`hear`)."""
         import numpy as np
         import onnx_asr
-        import onnxruntime as ort
 
         m = MODELS[spec]
-        opts = ort.SessionOptions()
-        opts.intra_op_num_threads = min(THREADS, os.cpu_count() or 1)
-        opts.log_severity_level = 3
-        self.np, self.spec = np, spec
+        self.np, self.spec, self.sure = np, spec, sure
         self.options = {"language": language(m.languages)} if m.languages else {}
         self.asr = onnx_asr.load_model(
-            m.kind, str(model_dir(spec)), quantization=m.variant, sess_options=opts, providers=["CPUExecutionProvider"]
+            m.kind,
+            str(model_dir(spec)),
+            quantization=m.variant,
+            sess_options=_options(),
+            providers=["CPUExecutionProvider"],
         )
+        if sure:
+            self.asr = self.asr.with_timestamps()
 
-    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> str:
+    def wave(self, pcm: bytes, rate: int):
         np = self.np
         wave = np.frombuffer(pcm[: len(pcm) // 2 * 2], np.int16).astype(np.float32) / 32768
         if rate != RATE and len(wave):
             at = np.arange(int(len(wave) * RATE / rate)) * rate / RATE
             wave = np.interp(at, np.arange(len(wave)), wave).astype(np.float32)
+        return wave
+
+    def hear(self, pcm: bytes, rate: int, language_hint: str = "") -> tuple[str, float]:
+        """The transcript and the mean log probability of its tokens."""
+        wave = self.wave(pcm, rate)
         if len(wave) < RATE // 10:
-            return ""
+            return "", NOTHING
+        return self._hear(wave, language_hint)
+
+    def _hear(self, wave, language_hint: str) -> tuple[str, float]:
         # The loaded model is shared. Override its default only for this utterance.
         # Whisper detects the language by default, and short commands in accented
         # English can come back in another script: an explicit hint wins.
         m = MODELS[self.spec]
         known = language_hint in m.languages or (m.kind == "whisper" and bool(language_hint))
         options = {"language": language_hint} if known else self.options
-        return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
+        found = self.asr.recognize(wave, sample_rate=RATE, **options)
+        if not self.sure:
+            return str(found).strip(), 0.0
+        text = found.text.strip()
+        return text, float(self.np.mean(found.logprobs)) if text and found.logprobs else NOTHING
+
+    def transcribe(self, pcm: bytes, rate: int, language_hint: str = "") -> str:
+        return self.hear(pcm, rate, language_hint)[0]
 
 
-_model: Model | None = None
+class IndicModel(Model):
+    """IndicConformer knows 22 Indian languages, 256 word pieces each, one
+    block after another and a blank at the end. Only Hindi's block is read, so
+    a word never comes out in another script."""
+
+    HINDI = slice(1536, 1792)
+
+    def __init__(self, spec: str, sure: bool = True):
+        import numpy as np
+        import onnxruntime as ort
+        from onnx_asr.preprocessors.numpy_preprocessor import create_numpy_preprocessor
+
+        self.np, self.spec, self.sure = np, spec, sure
+        folder = model_dir(spec)
+        lines = (folder / "tokens.txt").read_text(encoding="utf-8").splitlines()
+        self.tokens = [line.rsplit(" ", 1)[0] for line in lines][self.HINDI]
+        self.features = create_numpy_preprocessor("nemo80")
+        self.net = ort.InferenceSession(str(folder / "model.int8.onnx"), _options(), providers=["CPUExecutionProvider"])
+
+    def _hear(self, wave, language_hint: str) -> tuple[str, float]:
+        np = self.np
+        features, length = self.features(wave[None], np.array([len(wave)], np.int64))
+        (out,) = self.net.run(["log_probs"], {"processed_signal": features, "processed_signal_length": length})
+        out = np.concatenate((out[0][:, self.HINDI], out[0][:, -1:]), axis=1)
+        out -= np.logaddexp.reduce(out, axis=1, keepdims=True)
+        blank = len(self.tokens)
+        best = out.argmax(axis=1)
+        new = (best != blank) & (np.diff(best, prepend=blank) != 0)
+        text = "".join(self.tokens[i] for i in best[new] if self.tokens[i] != "<unk>").replace("▁", " ")
+        text = " ".join(text.split())
+        return text, float(out.max(axis=1)[new].mean()) + _hindi_bias(text) if text else NOTHING
+
+
+# Everyday Hindi words that English does not sound like. ("ही", "दो" and "थे"
+# are left out: that is how the Hindi model writes "he", "the" and "to".)
+_HINDI_WORDS = frozenset(
+    "करो कर करना करें करिए कीजिए करके करता करती कीजिये खोलो खोल खोलिए बंद चलाओ चला चालू लगाओ लगा दिखाओ दिखा बताओ बता बताइए सुनाओ जाओ "
+    "जाइए आओ रुको रुकिए लिखो लिख भेजो भेज ढूंढो ढूँढो बढ़ाओ घटाओ हटाओ देखो पढ़ो बनाओ बना को का की के में से पर और हैं हूँ हूं हो था थी "
+    "क्या कैसे कैसा कैसी कितने कितना कितनी कौन कौनसा कहाँ कहां कब क्यों मैं मैंने मुझे मेरा मेरी मेरे हम आपका आपकी तुम तुम्हारा यह इस उस "
+    "इसे इसको उसे नहीं मत ऊपर नीचे आगे पीछे वापस नया नई आज कल अभी सब ठीक धन्यवाद शुक्रिया चाहिए गया गई लिए वाला वाले वाली अपना अपनी अपने "
+    "जी कुछ फिर बाद पहले साथ तक रहा रही रहे चुप बस ने".split()
+)
+
+
+def _hindi_bias(text: str) -> float:
+    """Each model writes the other language down as well as its own letters can,
+    and the Hindi one is often sure of "गो बैक". Real Hindi words settle it."""
+    words = text.split()
+    if _HINDI_WORDS.intersection(words) or any(w.startswith(("खो", "खॉ", "खौ")) for w in words):
+        return 0.1
+    # Also what it makes of "up", "a" and a breath: no proof either way.
+    return -0.1 if {"है", "आप", "एक"}.intersection(words) and len(words) > 2 else -0.35
+
+
+NOTHING = -99.0  # less sure than any transcript
+_models: dict[str, Model] = {}
 _lock = threading.Lock()  # one load, and one utterance at a time
 
 
+def _load(spec: str, sure: bool) -> Model:
+    return (IndicModel if MODELS[spec].kind == "indic-ctc" else Model)(spec, sure)
+
+
 def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = "") -> str:
-    global _model
     with _lock:
-        if _model is None or _model.spec != spec:
-            if why := problem(spec):
-                raise LocalSpeechError(why)
-            _model = None  # free the other one first
-            _model = Model(spec)
-        return _model.transcribe(pcm, rate, language_hint) if pcm is not None else ""
+        wanted = parts(spec)
+        together = len(wanted) > 1
+        if set(_models) != set(wanted) or any(m.sure != together for m in _models.values()):
+            for part in wanted:
+                if why := problem(part):
+                    raise LocalSpeechError(why)
+            _models.clear()  # free the others first
+            _models.update({part: _load(part, together) for part in wanted})
+        if pcm is None:
+            return ""
+        if not together:
+            return _models[spec].transcribe(pcm, rate, language_hint)
+        # Side by side: it takes as long as the slower one, not both.
+        with ThreadPoolExecutor(len(wanted)) as pool:
+            heard = list(pool.map(lambda part: _models[part].hear(pcm, rate), wanted))
+        return max(heard, key=lambda h: h[1])[0]
 
 
 def preload(spec: str) -> None:

@@ -115,15 +115,16 @@ class EarlyTranscriber:
             self.noise_db = 0.95 * self.noise_db + 0.05 * db
         return "sound" if sound else "quiet"
 
-    def feed(self, chunk: bytes, audio: bytes | bytearray | Callable[[], bytes]) -> None:
+    def feed(self, chunk: bytes, audio: bytes | bytearray | Callable[[], bytes], voiced: bool | None = None) -> None:
         """`audio` is the recording so far, or a function returning it: it is
-        copied only when an early run starts."""
+        copied only when an early run starts. `voiced`: whether the chunk is
+        speech, when the caller knows better than its loudness tells."""
         data = self._rest + chunk
         step = self._window_bytes
         whole = len(data) - len(data) % step
         self._rest = data[whole:]
         for i in range(0, whole, step):
-            level = self._level(data[i : i + step])
+            level = self._level(data[i : i + step]) if voiced is None else "voice" if voiced else "quiet"
             if level == "quiet" or (level == "sound" and not self._heard):
                 self._silent += step // 2
                 continue
@@ -152,6 +153,13 @@ class EarlyTranscriber:
         self._valid = True
         self.stats.started += 1
         self._task = loop.create_task(self.stt.transcribe(pcm, self.rate))
+
+    def peek(self) -> str | None:
+        """The transcript of all that was said so far, once there is one."""
+        task = self._task
+        if task is None or not self._valid or not task.done() or task.cancelled() or task.exception():
+            return None
+        return task.result()
 
     async def take(self) -> str | None:
         """The early transcript when it covers everything that was said, else None.

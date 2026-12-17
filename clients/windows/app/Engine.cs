@@ -46,7 +46,9 @@ internal sealed class Engine(Control ui, string python) : IDisposable
             RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false),
         };
-        string[] args = ["-I", "-B", "-X", "utf8", "-m", "orbit.cli", "desktop", "--stt", "auto", "--stt-language", settings.Language];
+        var other = settings.Language == "other";
+        string[] args = ["-I", "-B", "-X", "utf8", "-m", "orbit.cli", "desktop", "--stt", other ? "whisper:small" : "auto",
+            "--stt-language", settings.Language == "en" ? "en" : "auto"];
         foreach (var arg in args)
             info.ArgumentList.Add(arg);
         if (settings.Provider.Length > 0)

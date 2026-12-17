@@ -21,7 +21,7 @@ CLAUDE = (
 def parts(codex_url: str, codex_sha: str):
     """part -> [(name while downloading, folder in the app, file name, url, sha256, bytes or 0)]"""
     out = {}
-    for part, spec in (("parakeet", "parakeet:v3"), ("whisper", "whisper:small")):
+    for part, spec in (("parakeet", "parakeet:v3"), ("hindi", "indicconformer:hi"), ("whisper", "whisper:small")):
         m = MODELS[spec]
         out[part] = [
             (f"{part}-{name}", f"models\\{m.folder}", name, f"https://huggingface.co/{m.repo}/resolve/{m.revision}/{remote}", sha, size)

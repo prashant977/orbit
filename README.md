@@ -27,7 +27,8 @@ Orbit is an open-source voice assistant that operates Windows for you. Say "Hey 
 - **A real conversation.** For 90 seconds after each request you can carry on without the wake word.
 - **Interrupt it.** Say "stop", "wait", or "Orbit, make it blue instead" while it works or talks.
 - **Natural voice.** Replies are read aloud by a voice that runs on your PC, with eight to choose from. By default it speaks only when it matters and chimes otherwise.
-- **English and Hindi**, or automatic language detection.
+- **Hindi and English, mixed as you like.** Two speech models listen side by side, and Orbit answers in the language you spoke.
+- **Like a phone call.** Start talking while Orbit talks: it falls silent and listens.
 
 ### Get things done
 
@@ -84,6 +85,8 @@ Checked on 17 December 2026 against each product's own page, linked in the headi
 
 **Download `OrbitSetup` from the [Releases page](https://github.com/prashant977/orbit/releases)** and open it. It works on Windows 10 (2004 or later) and Windows 11, 64-bit.
 
+**Updating:** right-click the orb and choose “Check for updates”, or open a newer `OrbitSetup` and choose “Update Orbit”. Both keep your settings, sign-in and memory. Orbit can tell you when a new version is out; it asks GitHub once a day and sends nothing about you.
+
 - The file is about 100 MB. While it installs, it downloads what you choose: the speech model for your language (250 or 671 MB), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
 - It is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
 - If the download is interrupted, try again or install anyway: Orbit fetches its speech model by itself when it starts.
@@ -99,8 +102,8 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[voice,local-stt,natural-voice]"
 
 # Speech models, downloaded once (about 1.3 GB together)
-.venv\Scripts\orbit speech-model install parakeet:v3     # English, fast
-.venv\Scripts\orbit speech-model install whisper:small   # Hindi and other languages
+.venv\Scripts\orbit speech-model install hindi-english:v1   # Hindi and English
+.venv\Scripts\orbit speech-model install whisper:small      # other languages, slower
 .venv\Scripts\python -m orbit.audio.tts                  # the natural voice
 
 clients\windows\orbit-app.cmd

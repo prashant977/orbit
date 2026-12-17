@@ -22,7 +22,7 @@ def test_every_part_is_pinned_and_lands_where_the_engine_looks():
     files = [f for items in parts.values() for f in items]
     assert all(url.startswith("https://") and len(sha) == 64 for _, _, _, url, sha, _ in files)
     assert len({f[0] for f in files}) == len(files), "two downloads share a name"
-    for part, spec in (("parakeet", "parakeet:v3"), ("whisper", "whisper:small")):
+    for part, spec in (("parakeet", "parakeet:v3"), ("hindi", "indicconformer:hi"), ("whisper", "whisper:small")):
         model = local_speech.MODELS[spec]
         assert {f[2] for f in parts[part]} == set(model.files)
         assert {f[1] for f in parts[part]} == {f"models\\{model.folder}"}
