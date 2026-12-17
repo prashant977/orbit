@@ -217,7 +217,7 @@ internal sealed class OrbForm : Form
         _energy += (energy - _energy) * ease;
         _warm += ((_state == OrbState.Asking ? 1 : 0) - _warm) * ease;
         _gray += ((_state == OrbState.Off ? 1 : 0) - _gray) * ease;
-        _level += (_targetLevel - _level) * (1 - MathF.Exp(-dt * 14));
+        _level += (_targetLevel - _level) * (1 - MathF.Exp(-dt * (_targetLevel > _level ? 9 : 3.5f))); // up with the voice, down softly
         _time += dt * _speed * (1 + _level);
     }
 

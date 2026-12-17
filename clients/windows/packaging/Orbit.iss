@@ -164,6 +164,10 @@ var
 
 function SetTimer(Wnd: HWND; Id: UINT_PTR; Ms: UINT; Proc: NativeInt): UINT_PTR;
 external 'SetTimer@user32.dll stdcall';
+function GetWindowLong(Wnd: HWND; Index: Integer): Longint;
+external 'GetWindowLongW@user32.dll stdcall';
+function SetWindowLong(Wnd: HWND; Index: Integer; Value: Longint): Longint;
+external 'SetWindowLongW@user32.dll stdcall';
 
 procedure Turn(Wnd: HWND; Msg: UINT; Id: UINT_PTR; Time: DWORD);
 var
@@ -182,6 +186,8 @@ procedure AddOrb(Parent: TWinControl; Left, Top, Side: Integer);
 var
   N: Integer;
 begin
+  { Draw off screen first (WS_EX_COMPOSITED): else the ball flashes, as its background is wiped before each picture. }
+  SetWindowLong(Parent.Handle, -20, GetWindowLong(Parent.Handle, -20) or $02000000);
   N := GetArrayLength(Orbs);
   SetArrayLength(Orbs, N + 1);
   Orbs[N] := TBitmapImage.Create(WizardForm);

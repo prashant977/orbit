@@ -863,15 +863,15 @@ class Engine:
         wake = "" if self.wake == ANYTHING else self.wake
         return strip_wake(text, wake)[0] or text
 
-    def _level(self, pcm: bytes) -> None:
-        """How loud the microphone is, 0 to 1, for the orb."""
+    def _level(self, pcm: bytes, voiced: bool = True) -> None:
+        """How loud the speaker is, 0 to 1, for the orb. Not the room: it would flicker with every noise."""
         from .audio import rms_dbfs
 
         now = time.monotonic()
         if now - self._level_at < 0.08 or not pcm:
             return
         self._level_at = now
-        self.emit("level", v=round(min(1.0, 10 ** (rms_dbfs(pcm) / 20) * 8), 2))
+        self.emit("level", v=round(min(1.0, 10 ** (rms_dbfs(pcm) / 20) * 8), 2) if voiced else 0)
 
     async def _transcribe(self, pcm: bytes, rate: int, ready: str | None = None) -> str:
         """`ready`: the transcript, when it was made early (audio/early.py)."""
@@ -959,14 +959,14 @@ class Engine:
                         # Beside the listening: waiting for it would put the listener behind.
                         if n % 16 == 0 and not talking and (learning is None or learning.done()):
                             learning = asyncio.create_task(asyncio.to_thread(echo.learn))
-                    else:
-                        self._level(pcm)
                     if not echo and self.awake_until and not talking and time.monotonic() > self.awake_until:
                         self.awake_until = 0.0
                         self.emit("idle")
                         if not self.hands_wanted:
                             return
                     events = vad.feed(pcm, emit_speech=False, masked=masked and not talking)
+                    if not echo:
+                        self._level(pcm, getattr(vad, "voiced", False))
                     if early is not None:
                         done = next((ev.pcm for ev in events if ev.kind == "end"), None)
                         early.feed(pcm, vad.utterance if done is None else done, self._voiced(vad))
