@@ -9,6 +9,8 @@ Parakeet TDT 0.6B v3 speech model by NVIDIA (CC-BY-4.0), converted to ONNX and q
   https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3 and https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx
 IndicConformer Hindi speech model by AI4Bharat (MIT), converted to ONNX and quantized:
   https://huggingface.co/ai4bharat/indicconformer_stt_hi_hybrid_ctc_rnnt_large and https://huggingface.co/meetsync/indic-conformer-onnx-sherpa
+CAM++ speaker model, which tells voices apart, by Alibaba's 3D-Speaker (Apache-2.0):
+  https://github.com/modelscope/3D-Speaker and https://huggingface.co/csukuangfj/speaker-embedding-models
 Silero VAD, which tells speech from noise (MIT): https://github.com/snakers4/silero-vad
 Whisper small speech model (Apache-2.0 / MIT): https://huggingface.co/openai/whisper-small
 Kokoro-82M voice model (Apache-2.0): https://huggingface.co/hexgrad/Kokoro-82M

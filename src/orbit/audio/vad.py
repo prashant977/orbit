@@ -118,6 +118,10 @@ class EnergyVAD:
             self._pre = []
         return out
 
+    def begin_here(self, ms: int = 350) -> None:
+        """The open utterance began only now; keep no more than `ms` from before."""
+        del self._buf[: max(0, len(self._buf) - self.rate * ms // 1000 * 2)]
+
     def utterance(self) -> bytes:
         """The open utterance so far (pre-roll included), or b"" between utterances."""
         return bytes(self._buf) if self._active else b""

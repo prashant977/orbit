@@ -507,14 +507,34 @@ _HINDI_WORDS = frozenset(
 )
 
 
+def _is_hindi(words: list[str]) -> bool:
+    """Whether there is a real Hindi word among them, "खॉलो" for खोलो included."""
+    if _HINDI_WORDS.intersection(words) or any(w.startswith(("खो", "खॉ", "खौ")) for w in words):
+        return True
+    return len(words) > 1 and words[-1] in ("लो", "दो", "है", "एक")
+
+
 def _hindi_bias(text: str) -> float:
     """Each model writes the other language down as well as its own letters can,
     and the Hindi one is often sure of "गो बैक". Real Hindi words settle it."""
     words = text.split()
-    if _HINDI_WORDS.intersection(words) or any(w.startswith(("खो", "खॉ", "खौ")) for w in words):
+    if _is_hindi(words):
         return 0.1
     # Also what it makes of "up", "a" and a breath: no proof either way.
     return -0.1 if {"है", "आप", "एक"}.intersection(words) and len(words) > 2 else -0.35
+
+
+def _surer(latin: tuple[str, float], hindi: tuple[str, float]) -> str:
+    """What was said, from what the two models made of it. When both wrote down
+    the same sounds, the words tell the language: without one real Hindi word
+    it was English, and "ओपन द क्रोम" is only English in Hindi letters."""
+    from ..sounds import distance, sounds
+
+    a, b = sounds(latin[0]), sounds(hindi[0])
+    if len(a) >= 4 and len(b) >= 4 and latin[1] > -1.2 and not _is_hindi(hindi[0].split()):
+        if max(distance(a, b), distance(b, a)) <= 0.34:
+            return latin[0]
+    return max((latin, hindi), key=lambda h: h[1])[0]
 
 
 NOTHING = -99.0  # less sure than any transcript
@@ -543,7 +563,7 @@ def _run(spec: str, pcm: bytes | None, rate: int = RATE, language_hint: str = ""
         # Side by side: it takes as long as the slower one, not both.
         with ThreadPoolExecutor(len(wanted)) as pool:
             heard = list(pool.map(lambda part: _models[part].hear(pcm, rate), wanted))
-        return max(heard, key=lambda h: h[1])[0]
+        return _surer(*heard)
 
 
 def preload(spec: str) -> None:

@@ -9,7 +9,7 @@ the setup and the app can never disagree about a file.
 import sys
 from pathlib import Path
 
-from orbit.audio import tts
+from orbit.audio import speaker, tts
 from orbit.audio.local_speech import MODELS
 
 CLAUDE = (
@@ -29,6 +29,10 @@ def parts(codex_url: str, codex_sha: str):
         ]  # fmt: skip
     out["voice"] = [
         (f"voice-{n}", "models\\kokoro", n, tts._FROM + n, sha, size) for n, (size, sha) in tts.FILES.items()
+    ]
+    out["speaker"] = [
+        (f"speaker-{n}", f"models\\{speaker.FOLDER}", n, speaker.FROM, sha, size)
+        for n, (size, sha) in speaker.FILES.items()
     ]
     out["claude"] = [("claude.exe", "tools\\claude", "claude.exe", *CLAUDE, 0)]
     out["codex"] = [("codex.tgz", "", "", codex_url, codex_sha, 0)]  # unpacked by the setup

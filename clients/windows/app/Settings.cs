@@ -62,6 +62,12 @@ internal sealed class Settings
     /// <summary>"auto": Hindi and English, whichever is spoken; "en"; "other": any language, slower.</summary>
     public string Language { get; set; } = "auto";
 
+    /// <summary>Answer only to the voice the user recorded (there is none until they do).</summary>
+    public bool OnlyMe { get; set; } = true;
+
+    /// <summary>The user was asked to record their voice; asking once is enough.</summary>
+    public bool VoiceAsked { get; set; }
+
     /// <summary>A trial run changes nothing the user saved.</summary>
     internal static bool ReadOnly { get; set; }
 
@@ -157,6 +163,9 @@ internal sealed class SettingsForm : Form
     private readonly CheckBox _full = new() { Text = "Full access: never ask for permission", AutoSize = true };
     private readonly CheckBox _admin = new() { Text = "Run as administrator", AutoSize = true };
     private readonly CheckBox _updates = new() { Text = "Tell me when a new version is out", AutoSize = true };
+    private readonly CheckBox _onlyMe = new() { Text = "Answer only to my voice", AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
+    private readonly Button _teach = new() { Text = "Record my voice", AutoSize = true };
+    private readonly Button _forget = new() { Text = "Delete", AutoSize = true, Visible = false };
     private readonly Button _hear = new() { Text = "Listen", AutoSize = true };
     private readonly Control _first;
     private bool _adminWas, _updatesWere;
@@ -166,6 +175,17 @@ internal sealed class SettingsForm : Form
 
     /// <summary>Another service was chosen: ask how its sign-in stands.</summary>
     public event Action<string>? AskAccount;
+
+    /// <summary>The user wants to record their voice, or (false) have the recording forgotten.</summary>
+    public event Action<bool>? Teach;
+
+    /// <summary>Whether Orbit knows the user's voice, and whether it can learn it here.</summary>
+    public void KnowsYou(bool knows, bool can)
+    {
+        _teach.Text = knows ? "Record again" : "Record my voice";
+        _teach.Enabled = can;
+        _forget.Visible = _onlyMe.Enabled = knows;
+    }
 
     /// <summary>The user asks for a new version.</summary>
     public event Action? CheckUpdates;
@@ -280,6 +300,12 @@ internal sealed class SettingsForm : Form
         Row(grid, "I speak", _language);
         Row(grid, "Wake word", _wake);
         Wide(grid, _handsFree);
+        var me = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Margin = Padding.Empty };
+        me.Controls.AddRange([_teach, _forget, _onlyMe]);
+        _teach.Click += (_, _) => Teach?.Invoke(true);
+        _forget.Click += (_, _) => Teach?.Invoke(false);
+        if (!setup)
+            Row(grid, "My voice", me);
         Row(grid, "Talk back", _speak);
         var voice = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
         voice.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -290,8 +316,8 @@ internal sealed class SettingsForm : Form
         Row(grid, "Its voice", voice);
         Wide(grid, Note("Say “Hey Orbit, open Notepad”, or type your own word above. After each request Orbit keeps "
             + "listening for 90 seconds without the word. Say “wait” or “rest” and it is quiet until you say “Orbit” "
-            + "again. You can talk over it: “Orbit, …” or “stop”. “Anything I say” acts on every "
-            + "sentence the microphone hears, TV and other people included. Speech is turned into text on this PC."));
+            + "again. You can talk over it, or say “stop”. “Anything I say” needs no "
+            + "wake word at all; record your voice first, or it also acts on the TV. Speech is turned into text on this PC."));
         grid = Tab("Control");
         Wide(grid, _live);
         Wide(grid, Note("Off: practice mode. Orbit shows what it would do and touches nothing."));
@@ -375,6 +401,8 @@ internal sealed class SettingsForm : Form
         _wake.Items.AddRange([DefaultWake, Anything]);
         _wake.Text = settings.Wake switch { "" => DefaultWake, "*" => Anything, var own => own };
         _handsFree.Checked = settings.HandsFree;
+        _onlyMe.Checked = settings.OnlyMe;
+        KnowsYou(false, false);
         _speak.Items.AddRange(["Only when needed (else a soft chime)", "Every reply", "Never"]);
         _speak.SelectedIndex = Math.Max(0, Array.IndexOf(SpeakIds, settings.Speak));
         Voices(voices);
@@ -429,6 +457,7 @@ internal sealed class SettingsForm : Form
             _settings.Language = ((Choice)_language.SelectedItem!).Id;
             _settings.Wake = _wake.Text.Trim() switch { DefaultWake => "", Anything => "*", var own => own };
             _settings.HandsFree = _handsFree.Checked;
+            _settings.OnlyMe = _onlyMe.Checked;
             _settings.Speak = SpeakIds[_speak.SelectedIndex];
             _settings.VoiceName = _voice.SelectedIndex > 0 ? (string)_voice.SelectedItem! : "";
             _settings.Live = _live.Checked;

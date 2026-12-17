@@ -66,6 +66,8 @@ internal sealed class PanelForm : Form
     private bool _resting; // "wait" or "rest": until the wake word
     private string _saying = "", _setup = ""; // _setup: what the chosen AI still needs
     private SettingsForm? _form; // while Settings is open
+    private VoiceForm? _teach; // while the user records their voice
+    private bool _knowsYou, _canKnowYou;
     private readonly System.Windows.Forms.Timer _daily = new() { Interval = 60 * 1000 }; // the first look for a new version
     private bool _updating;
     private int _sayingId;
@@ -101,6 +103,7 @@ internal sealed class PanelForm : Form
         _tray.ContextMenuStrip = new ContextMenuStrip();
         _tray.ContextMenuStrip.Items.Add("Open or close the panel", null, (_, _) => Toggle());
         _tray.ContextMenuStrip.Items.Add("Stop what Orbit is doing", null, (_, _) => _engine.Send(new { cmd = "stop" }));
+        _tray.ContextMenuStrip.Items.Add("Teach Orbit my voice", null, (_, _) => Teach());
         _tray.ContextMenuStrip.Items.Add("Settings", null, (_, _) => OpenSettings());
         _tray.ContextMenuStrip.Items.Add("Check for updates", null, (_, _) => Update(asked: true));
         _tray.ContextMenuStrip.Items.Add("Quit Orbit", null, (_, _) => Quit());
@@ -577,7 +580,7 @@ internal sealed class PanelForm : Form
         try
         {
             _engine.Start(_settings);
-            _engine.Send(new { cmd = "prefs", effort = _settings.Effort, instructions = _settings.Instructions, full = _settings.FullAccess });
+            _engine.Send(new { cmd = "prefs", effort = _settings.Effort, instructions = _settings.Instructions, full = _settings.FullAccess, only_me = _settings.OnlyMe });
         }
         catch (Exception ex)
         {
@@ -650,6 +653,9 @@ internal sealed class PanelForm : Form
                 _voice = Bool(e, "voice");
                 _setup = Str(e, "setup");
                 _provider = Str(e, "provider");
+                _knowsYou = Bool(e, "knows_you");
+                _canKnowYou = Bool(e, "can_know_you") && _voice;
+                _form?.KnowsYou(_knowsYou, _canKnowYou);
                 _natural = [.. e.GetProperty("voices").EnumerateArray().Select(v => v.GetString()!)];
                 _form?.Voices(Voices);
                 _signIn.Visible = _setup.Length > 0;
@@ -664,6 +670,8 @@ internal sealed class PanelForm : Form
                 _orb.Say(_setup.Length > 0 ? $"Double tap to set up {(VendorOf?.Plan is { Length: > 0 } plan ? plan : "your AI")}." : Str(e, "model").Length == 0 ? "Simple commands only. Double tap to see why." : Hint(), 10);
                 if (_hands.Enabled && _settings.HandsFree)
                     _engine.Send(new { cmd = "handsfree", on = true });
+                if (_canKnowYou && !_knowsYou && !_settings.VoiceAsked && _settings.Live is not null && !_settingsOpen)
+                    BeginInvoke(Teach); // once, right after the setup
                 _tray.Text = Str(e, "model").Length == 0 ? "Orbit (built-in commands only)" : "Orbit";
                 break;
             case "listening":
@@ -695,6 +703,16 @@ internal sealed class PanelForm : Form
                 break;
             case "level":
                 _orb.Level((float)e.GetProperty("v").GetDouble());
+                _teach?.Level(e.GetProperty("v").GetDouble());
+                break;
+            case "enroll":
+                if (e.TryGetProperty("knows_you", out _))
+                    _knowsYou = Bool(e, "knows_you");
+                _form?.KnowsYou(_knowsYou, _canKnowYou);
+                _teach?.Answer(Str(e, "step"), Bool(e, "ok"), Str(e, "text"));
+                break;
+            case "not_you":
+                _orb.Say("That did not sound like you. I answer only to your voice; Settings, Voice changes that.", 6);
                 break;
             case "processing":
                 Busy("Understanding…", "Stop");
@@ -825,12 +843,34 @@ internal sealed class PanelForm : Form
         form.SignIn += SignIn;
         form.AskAccount += vendor => _engine.Send(new { cmd = "account", vendor });
         form.Hear += Preview;
+        form.KnowsYou(_knowsYou, _canKnowYou);
+        form.Teach += learn =>
+        {
+            if (learn)
+                Teach();
+            else
+                _engine.Send(new { cmd = "enroll", step = "forget" });
+        };
         form.CheckUpdates += () => Update(asked: true);
         var saved = form.ShowDialog() == DialogResult.OK;
         _form = null;
         _settingsOpen = false;
         if (saved || _restart)
             StartEngine();
+    }
+
+    /// <summary>The user reads a few sentences, so Orbit knows their voice.</summary>
+    private void Teach()
+    {
+        if (_teach is not null || !_canKnowYou)
+            return;
+        StopTalking();
+        _settings.VoiceAsked = true;
+        TrySave();
+        using var form = new VoiceForm(_engine.Send, _settings.Language == "auto") { Icon = _icon };
+        _teach = form;
+        form.ShowDialog(_form);
+        _teach = null;
     }
 
     /// <summary>Looks for a new version and, if the user wants it, installs it. `asked`: they pressed the button.</summary>

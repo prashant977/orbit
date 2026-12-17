@@ -112,6 +112,8 @@ class NaturalVoice:
                 # Opened while the first words are being made: it takes a moment too.
                 stream = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32")
                 stream.start()
+                if echo:
+                    echo.lag = float(getattr(stream, "latency", 0) or 0)
                 step, loud, begun = RATE // 20, 1.0, False
 
                 def play(block, known) -> None:
@@ -159,17 +161,19 @@ class NaturalVoice:
                     stream.close()
 
 
-def install() -> None:
+def fetch(into: Path, files: dict[str, tuple[str, int, str]]) -> None:
+    """Download `files`, name: (url, bytes, sha256), that are not there yet. A
+    file gets its name only after its hash matched."""
     import httpx
 
-    folder().mkdir(parents=True, exist_ok=True)
-    for name, (size, sha) in FILES.items():
-        path = folder() / name
+    into.mkdir(parents=True, exist_ok=True)
+    for name, (url, size, sha) in files.items():
+        path = into / name
         if path.is_file() and path.stat().st_size == size:
             continue
-        print(f"Downloading {name} ({size / 1e6:.0f} MB)...", flush=True)
+        print(f"Downloading {name} ({size / 1e6:.0f} MB)...", file=sys.stderr, flush=True)
         part, digest = path.with_suffix(".part"), hashlib.sha256()
-        with httpx.stream("GET", _FROM + name, follow_redirects=True, timeout=60) as r, part.open("wb") as f:
+        with httpx.stream("GET", url, follow_redirects=True, timeout=60) as r, part.open("wb") as f:
             r.raise_for_status()
             for chunk in r.iter_bytes(1 << 20):
                 digest.update(chunk)
@@ -178,6 +182,10 @@ def install() -> None:
             part.unlink()
             raise RuntimeError(f"{name} is not the expected file; it was deleted")
         part.replace(path)
+
+
+def install() -> None:
+    fetch(folder(), {name: (_FROM + name, *rest) for name, rest in FILES.items()})
 
 
 if __name__ == "__main__":

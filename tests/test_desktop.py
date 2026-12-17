@@ -411,9 +411,16 @@ def listener(monkeypatch, heard, **state):
         setattr(e, k, v)
 
     class Vad:
+        voiced, noise_db = True, -60.0
+
         def __init__(self, rate): ...
+        def begin_here(self): ...
+        def utterance(self):
+            return b""
+
         def feed(self, pcm, emit_speech, masked=False):
-            return [SimpleNamespace(kind="end", pcm=pcm)]
+            ev = SimpleNamespace(kind="end", pcm=pcm)
+            return [SimpleNamespace(kind="start", pcm=b""), ev] if e._echo else [ev]
 
     async def mic():
         while queue:
@@ -467,12 +474,21 @@ def test_a_longer_sentence_is_a_request(said):
 
 
 class Echo:
-    duck = False
+    duck = found = False
 
     def listen(self): ...
     def learn(self): ...
     def someone_else(self, samples):
         return True
+
+    def same(self, samples):
+        return False
+
+    def only_me(self, samples):
+        return False
+
+    def silent(self):
+        return False
 
     def heard(self, pcm):
         return pcm, False
@@ -674,6 +690,7 @@ def test_whoever_goes_on_talking_when_orbit_is_silent_is_the_user(monkeypatch, s
         voiced, n, noise_db = True, 0, -60.0
 
         def __init__(self, rate): ...
+        def begin_here(self): ...
         def utterance(self):
             return b""
 
@@ -713,7 +730,7 @@ def test_an_unfinished_sentence_gets_more_time():
         assert e._patience(text) == desktop.WAIT_MS, text
     for text in ("scroll down", "क्रोम खोलो", "stop", "what time is it"):
         assert e._patience(text) == desktop.DONE_MS, text
-    assert e._patience("write a poem about the sea") == desktop.PAUSE_MS
+    assert e._patience("write a poem") == desktop.PAUSE_MS
 
 
 def test_the_microphone_stays_open_between_listeners(monkeypatch):
@@ -750,3 +767,104 @@ def test_the_microphone_stays_open_between_listeners(monkeypatch):
 
     asyncio.run(go())
     assert len(opened) == 2
+
+
+@pytest.mark.parametrize(
+    "said, stops",
+    [
+        ("stop stop stop", True),
+        ("I said stop", True),
+        ("please stop talking", True),
+        ("स्टॉप", True),
+        ("अरे रुको", True),
+        ("बंद करो", True),
+        ("Orbit, stop", True),
+        ("stop the timer", False),
+        ("यूट्यूब बंद करो", False),
+        ("okay", False),
+        ("do it now", False),
+    ],
+)
+def test_stop_as_people_say_it(said, stops):
+    assert desktop.halts(said) is stops
+
+
+@pytest.mark.parametrize(
+    "text, parts",
+    [
+        ("open Notepad and then scroll down", ["open Notepad", "scroll down"]),
+        (
+            "open Chrome, search for cats, then take a screenshot",
+            ["open Chrome", "search for cats", "take a screenshot"],
+        ),
+        ("क्रोम खोलो और नीचे स्क्रॉल करो", ["क्रोम खोलो", "नीचे स्क्रॉल करो"]),
+        ("google cats and dogs", ["google cats and dogs"]),
+        ("write down milk and then eggs", ["write down milk and then eggs"]),
+    ],
+)
+def test_instructions_are_told_apart(text, parts):
+    assert desktop.steps(text) == parts
+    assert len(parts) == 1 or desktop.quick_plan(text) is None  # never swallowed by the first one
+
+
+def test_simple_instructions_run_in_order_without_a_model(monkeypatch):
+    e, _ = engine()
+    ran = []
+
+    async def act(text, plan):
+        ran.append(text)
+
+    e._act, e.has_model = act, lambda: False
+    monkeypatch.setattr(desktop, "STEP_S", 0)
+    monkeypatch.setattr("orbit.act.open_win.foreground", lambda: 0)
+    asyncio.run(e.request("open Notepad, then new tab and then scroll down"))
+    assert ran == ["open Notepad", "new tab", "scroll down"]
+
+
+def test_a_long_sentence_gets_more_time():
+    e, _ = engine()
+    assert e._patience("open the mail from my brother") == 1000
+    assert e._patience("open the mail from my brother and read the whole thing to me") == 1500
+    assert e._patience("मुझे कल सुबह दिल्ली") > desktop.PAUSE_MS  # no verb yet
+
+
+@pytest.mark.parametrize(
+    "who, heard, requests, cut",
+    [
+        ("orbit", "open the window settings", [], False),  # its own voice, misheard
+        ("other", "open the window settings", [], False),  # the TV
+        ("other", "stop", [], True),  # anyone may stop it
+        ("orbit", "stop", [], True),  # half under its own voice, and it did not say that word
+        (None, "open the window settings", [], False),
+        ("user", "light breeze", ["light breeze"], True),  # the user repeats its words
+    ],
+)
+def test_only_the_users_voice_takes_over_a_reply(monkeypatch, who, heard, requests, cut):
+    async def whose(self, pcm, rate):
+        return who
+
+    monkeypatch.setattr(desktop.Engine, "_who", whose)
+    e, _, ran = listener(
+        monkeypatch,
+        [heard],
+        hands_wanted=True,
+        profile=SimpleNamespace(mean=1),
+        voices=object(),
+        _speaking=True,
+        _echo=Echo(),
+        _reading="It is sunny, with a light breeze.",
+    )
+    assert ran == requests and e._hush.is_set() is cut
+
+
+def test_another_voice_is_told_so_only_when_it_calls_orbit(monkeypatch):
+    import time
+
+    async def whose(self, pcm, rate):
+        return "other"
+
+    monkeypatch.setattr(desktop.Engine, "_who", whose)
+    _, events, ran = listener(
+        monkeypatch, ["and now the news", "Orbit, open Chrome"], hands_wanted=True, awake_until=time.monotonic() + 90
+    )
+    assert ran == [] and [k for k, _ in events].count("not_you") == 1

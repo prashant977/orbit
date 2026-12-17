@@ -1,4 +1,4 @@
-﻿; The Windows installer, built by build-setup.ps1. Windows asks for administrator
+; The Windows installer, built by build-setup.ps1. Windows asks for administrator
 ; rights when it starts. Everything goes to Program Files. The app and its engine
 ; are in the file; the speech model, voice and sign-in program that are chosen in
 ; the setup are downloaded while it runs (out\downloads.iss has the pinned list).
@@ -446,6 +446,7 @@ begin
   Page.Clear;
   if Language = 'other' then AddPart('whisper') else AddPart('parakeet');
   if Language = 'auto' then AddPart('hindi');
+  AddPart('speaker');
   if Natural.Checked then AddPart('voice');
   if Ai = 'claude-code' then AddPart('claude');
   if Ai = 'chatgpt' then AddPart('codex');
@@ -474,7 +475,8 @@ var
   Tasks: String;
 begin
   Result := 'Speech:' + NewLine + Space + Languages[Chosen(Languages)].Caption + NewLine + NewLine
-    + 'AI:' + NewLine + Space + Ais[Chosen(Ais)].Caption + NewLine + NewLine + AiSize.Caption;
+    + 'AI:' + NewLine + Space + Ais[Chosen(Ais)].Caption + NewLine + NewLine + AiSize.Caption + NewLine + NewLine
+    + 'Needed on this PC:' + NewLine + Space + 'Nothing. Python and .NET come with Orbit, in its own folder.';
   Tasks := WizardSelectedTasks(True);
   if Tasks <> '' then begin
     StringChangeEx(Tasks, '","', NewLine + Space, True);
@@ -537,6 +539,44 @@ begin
       + '). Turn on "Run as administrator" in Orbit''s settings instead: Windows then asks at each start.', mbInformation, MB_OK, IDOK);
 end;
 
+{ Python and .NET are part of Orbit. This makes sure that they start on this PC:
+  a virus scanner may have taken a file away. }
+function PartsWork: String;
+var
+  Code: Integer;
+begin
+  Result := '';
+  if not (FileExists(ExpandConstant('{app}\coreclr.dll')) and FileExists(ExpandConstant('{app}\hostfxr.dll'))) then
+    Result := '.NET'
+  else if not Exec(ExpandConstant('{app}\brain\python\python.exe'), '-I -B -c "import orbit.desktop, numpy, onnxruntime, sounddevice"',
+      ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Result := 'Python';
+  if Result = '' then Log('Python and .NET work') else Log(Result + ' does not work');
+end;
+
+var
+  PartsOk: Boolean;
+
+procedure CheckParts;
+var
+  Broken: String;
+begin
+  repeat
+    WizardForm.StatusLabel.Caption := 'Checking that Python and .NET work on this PC...';
+    Broken := PartsWork;
+  until (Broken = '') or (SuppressibleTaskDialogMsgBox(Broken + ' did not start',
+      'Orbit brings its own ' + Broken + ', but it does not start on this PC. A virus scanner may have removed a file. Allow Orbit there and check again, or go on and run this setup once more later.',
+      mbError, MB_YESNO, ['Check again', 'Go on'], 0, IDNO) <> IDYES);
+  PartsOk := Broken = '';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpFinished) and PartsOk then
+    WizardForm.FinishedLabel.Caption := 'Python and .NET were checked: both work on this PC.' + #13#10#13#10
+      + 'Orbit opens as a glass ball at the corner of your screen. It asks you to read a few sentences, so that it knows your voice. Then just say “Hey Orbit”.';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
@@ -544,6 +584,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  CheckParts;
   if WizardIsTaskSelected('updates') then Updates := 'true' else Updates := 'false';
   { The app's first start begins with these choices. }
   SaveStringToFile(ExpandConstant('{app}\setup.json'), '{"language": "' + Language + '", "ai": "' + Ai + '", "updates": ' + Updates + '}', False);

@@ -159,3 +159,19 @@ yet; restart Claude Desktop to load the new server entry.
 - Talking over a reply silences it at once and needs no wake word.
 - Orbit checks for updates, and OrbitSetup updates an installed copy without
   asking everything again.
+
+## 0.3.1
+
+- A voice profile (`src/orbit/audio/speaker.py`, `VoiceForm.cs`): the user reads
+  a few sentences, and Orbit then tells them from itself, the TV and other
+  people. Only 192 numbers are kept.
+- Orbit no longer hears itself: a longer room model (100 ms), a check of the
+  pattern of tones (`audio/echo.py`), and one listener that goes on until the
+  last of its voice has left the room.
+- "Stop" counts when it is repeated, has a "please" around it, or comes half
+  under Orbit's own voice, from anyone.
+- Longer sentences get longer pauses, requests may last 90 seconds, and several
+  instructions in one request are done one by one, in order.
+- English is written in English letters when both speech models heard the same
+  sounds and there is no Hindi word in it.
+- The setup checks that the included Python and .NET start.

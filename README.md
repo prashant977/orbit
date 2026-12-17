@@ -29,6 +29,8 @@ Orbit is an open-source voice assistant that operates Windows for you. Say "Hey 
 - **Natural voice.** Replies are read aloud by a voice that runs on your PC, with eight to choose from. By default it speaks only when it matters and chimes otherwise.
 - **Hindi and English, mixed as you like.** Two speech models listen side by side, and Orbit answers in the language you spoke.
 - **Like a phone call.** Start talking while Orbit talks: it falls silent and listens.
+- **Knows your voice.** Read a few sentences once, and Orbit answers only to you, not to the TV or itself. The recordings are not kept. Anyone can still say "stop".
+- **Long requests.** Take your time: it waits while you think, then does every step in the order you said it.
 
 ### Get things done
 
@@ -87,6 +89,7 @@ Checked on 17 December 2026 against each product's own page, linked in the headi
 
 **Updating:** right-click the orb and choose “Check for updates”, or open a newer `OrbitSetup` and choose “Update Orbit”. Both keep your settings, sign-in and memory. Orbit can tell you when a new version is out; it asks GitHub once a day and sends nothing about you.
 
+- You need nothing else: Python and .NET come with it, and the last step checks that they work.
 - The file is about 100 MB. While it installs, it downloads what you choose: the speech model for your language (250 or 671 MB), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
 - It is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
 - If the download is interrupted, try again or install anyway: Orbit fetches its speech model by itself when it starts.
@@ -145,6 +148,7 @@ flowchart LR
 | | Where it goes |
 |---|---|
 | Your voice | Nowhere. The Windows app turns it into text on your PC |
+| Your voice profile | Nowhere. `%USERPROFILE%\.orbit\voice.json` holds numbers that describe your voice, no recording. Delete it in Settings > Voice |
 | Your request, recent conversation and remembered facts | The AI you chose |
 | Screenshots | The AI you chose, with requests that need the screen |
 | API keys | Windows Credential Manager, then only to the service they belong to |
