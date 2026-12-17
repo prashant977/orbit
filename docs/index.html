@@ -5,7 +5,7 @@
 <title>Orbit for Windows</title>
 <meta name="claude:search" content="Landing page for Orbit, an open-source voice assistant that operates Windows. Shows a live glowing orb with example requests to play, the features, a comparison table with other computer agents, privacy, and install steps. Dark navy page with pink and cyan light.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Orbit is an open-source voice assistant that operates Windows for you. Speech is recognized on your PC, and you choose the AI.">
+<meta name="description" content="Orbit is an open-source voice assistant that operates Windows for you, in Hindi and English. Speech is recognized on your PC, and you choose the AI.">
 <meta property="og:title" content="Orbit: talk to your PC, it does the work">
 <meta property="og:description" content="Open-source voice control for Windows. Speech stays on your PC, and you choose the AI.">
 <meta property="og:url" content="https://prashant977.github.io/orbit/">
@@ -99,7 +99,7 @@ table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18p
 <header class="hero">
   <div>
     <h1>Talk to your PC. It does the work.</h1>
-    <p class="lead">Orbit is an open-source voice assistant for Windows. Ask for something, and it looks at the screen, uses the mouse and keyboard, and tells you when it’s done.</p>
+    <p class="lead">Orbit is an open-source voice assistant for Windows. Ask for something in English or Hindi, and it looks at the screen, uses the mouse and keyboard, and tells you when it’s done.</p>
     <div class="go"><a class="btn" href="#install">Download Orbit</a><a class="btn alt" href="#compare">See how it compares</a></div>
     <small>Free under the MIT licence. Windows 10 and 11. Bring your own AI plan, key or local model.</small>
   </div>
@@ -127,8 +127,10 @@ table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18p
     <div class="feat"><h3>Talk naturally</h3><dl>
       <div><dt>Your wake word</dt><dd>Say “Hey Orbit”, pick another word, or hold Ctrl+Shift+Space. Typing works too.</dd></div>
       <div><dt>Conversation</dt><dd>Carry on for 90 seconds after each request without the wake word.</dd></div>
-      <div><dt>Interrupt any time</dt><dd>“Stop”, “wait”, or “Orbit, make it blue instead”, even while it is talking.</dd></div>
-      <div><dt>Knows your voice</dt><dd>Read a few sentences once and it answers only to you. The recordings are not kept.</dd></div>
+      <div><dt>Hindi and English</dt><dd>Switch whenever you like. It answers in the language you just spoke.</dd></div>
+      <div><dt>Interrupt any time</dt><dd>Talk over it and it goes quiet and listens. “Stop”, “wait” or “रुको” work too.</dd></div>
+      <div><dt>Knows your voice</dt><dd>Read a few sentences once, and it ignores the TV and other people. The recordings are not kept.</dd></div>
+      <div><dt>Long requests</dt><dd>Take your time. It waits while you think, then does each step in the order you said it.</dd></div>
       <div><dt>A natural voice</dt><dd>Eight voices that run on your PC. English and Hindi.</dd></div>
     </dl></div>
     <div class="feat"><h3>Get things done</h3><dl>
@@ -176,7 +178,7 @@ table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18p
     </ul></div>
     <div><h2>What leaves your PC</h2><ul class="flow">
       <li><b>Sent</b><span>Your request, recent conversation, remembered facts, and a screenshot when the screen matters. They go to the AI you chose.</span></li>
-      <li><b>Kept here</b><span>Your voice, the memory file and the activity log. Keys stay in Windows Credential Manager.</span></li>
+      <li><b>Kept here</b><span>Your voice, the numbers that describe it, the memory file and the activity log. Keys stay in Windows Credential Manager.</span></li>
       <li><b>Telemetry</b><span>None.</span></li>
       <li><b>Fully local</b><span>With Ollama, requests and screenshots stay on your PC too.</span></li>
     </ul></div>
@@ -186,7 +188,7 @@ table{min-width:0;font-size:15px}thead{display:none}tr{display:block;padding:18p
 <section class="band" id="install">
   <div class="in">
     <h2>Install</h2>
-    <p class="lead">For Windows 10 (2004 or later) and Windows 11, 64-bit. The file is about 100 MB, and downloads the speech model, voice and AI sign-in you choose while it installs.</p>
+    <p class="lead">For Windows 10 (2004 or later) and Windows 11, 64-bit. The file is about 100 MB, and downloads the speech model, voice and AI sign-in you choose while it installs. Python and .NET come with it, so there is nothing else to install.</p>
     <p><a class="btn" href="https://github.com/prashant977/orbit/releases">Download OrbitSetup</a></p>
     <small>It isn’t signed yet, so Windows may say “Windows protected your PC”. Click More info, then Run anyway.</small>
     <h3>Or run it from source</h3>
@@ -230,6 +232,7 @@ const plays=[
 ['Open a file',[['listen','“Hey Orbit, open my latest PDF”'],['think','Looking in Downloads…'],['act','Opening it'],['speak','Here’s your latest PDF.']]],
 ['Send a message',[['listen','“Orbit, tell Asha I’m running late”'],['act','Writing the message…'],['ask','Send this message? Allow or Don’t'],['speak','Sent.']]],
 ['Teach it',[['listen','“Remember that I like short answers”'],['think','Saving that…'],['speak','Got it. Short it is.']]],
+['Speak Hindi',[['listen','“ऑर्बिट, आवाज़ थोड़ी कम करो”'],['act','Turning the volume down'],['speak','हो गया।']]],
 ['Ask the time',[['listen','“What time is it?”'],['speak','It’s '+new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'.']]]];
 let goal=ST.listen,timer;
 const cap=document.querySelector('#cap span'),box=document.getElementById('try');

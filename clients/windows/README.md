@@ -57,6 +57,7 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
 - Without a connection the rest is installed. Orbit downloads the speech model
   to `~\.orbit\models` when it starts, also after a change to a language that
   needs the other one; until then typing works.
+- The last step checks that the Python and .NET inside Orbit start on this PC.
 - Orbit then opens with a short setup: AI and sign-in, voice, what it may do.
   Until that is finished it stays in practice mode.
 - "Give Orbit administrator rights" makes a scheduled task, "Orbit
@@ -121,11 +122,20 @@ orb above the clock and an icon in the tray.
   (Hindi needs a Hindi voice installed). By default it speaks only when you
   asked something, when it needs you, or when something went wrong; otherwise a
   soft chime says it is done (Settings, Voice, Talk back).
-- **Talking over it.** While the natural voice talks, "Orbit, ...", "stop" and
-  "wait" cut in: Orbit takes its own voice out of the microphone
-  (`src/orbit/audio/echo.py`) and turns itself down when it hears someone. It is
-  deaf for about the first second of a reply, and for all of it with a Windows
-  voice. Esc or a tap on the orb works too. "Read the screen" reads it to you.
+- **Talking over it.** While the natural voice talks, just start speaking; no
+  wake word is needed. Orbit takes its own voice out of the microphone
+  (`src/orbit/audio/echo.py`), falls silent when it hears someone else, and goes
+  on reading if that was nobody. "Stop" works from anyone. A voice much quieter
+  than Orbit's own can be missed, and with a Windows voice it does not listen
+  while it talks. Esc or a tap on the orb works too. "Read the screen" reads it to you.
+- **Your voice.** The first start asks you to read a few sentences
+  (`VoiceForm.cs`). Orbit then answers only to you
+  (`src/orbit/audio/speaker.py`). It keeps 192 numbers in `~\.orbit\voice.json`,
+  no recording. Settings, Voice records again, deletes it, or turns the check
+  off. From source, the 28 MB model is downloaded the first time.
+- **Long requests.** The longer a sentence is, the longer a pause in it may be.
+  "Open Notepad, then new tab, then scroll down" runs step by step, without an
+  AI when every step is a built-in command.
 - **Keys.** Hold Ctrl+Shift+Space (Ctrl+Alt+O if another app has it), speak,
   let go. A quick tap listens until you pause. You can also type in the panel.
 - **Built-in commands** need no AI: "open Notepad", "open github dot com",

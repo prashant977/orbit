@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/speech-on%20your%20PC-ff7ad0" alt="Speech is recognized on your PC">
 </p>
 
-Orbit is an open-source voice assistant that operates Windows for you. Say "Hey Orbit, find my latest PDF and open it", and it looks at the screen, moves the mouse, types, and tells you when it is done. Your speech is turned into text on your own PC, and you choose the AI that does the thinking.
+Orbit is an open-source voice assistant that operates Windows for you, in Hindi and English. Say "Hey Orbit, find my latest PDF and open it", and it looks at the screen, moves the mouse, types, and tells you when it is done. Your speech is turned into text on your own PC, and you choose the AI that does the thinking.
 
 ![The Orbit orb in five states: idle, listening, thinking, asking you in amber, and speaking](assets/orbit-states.png)
 
@@ -25,10 +25,9 @@ Orbit is an open-source voice assistant that operates Windows for you. Say "Hey 
 
 - **Wake word.** "Hey Orbit, open Notepad." Pick your own word, or hold Ctrl+Shift+Space to talk. You can type too.
 - **A real conversation.** For 90 seconds after each request you can carry on without the wake word.
-- **Interrupt it.** Say "stop", "wait", or "Orbit, make it blue instead" while it works or talks.
+- **Interrupt it.** Start talking while Orbit talks, and it falls silent and listens, as on a call. "Stop" or "wait" also ends what it is doing, and "Orbit, make it blue instead" changes it.
 - **Natural voice.** Replies are read aloud by a voice that runs on your PC, with eight to choose from. By default it speaks only when it matters and chimes otherwise.
 - **Hindi and English, mixed as you like.** Two speech models listen side by side, and Orbit answers in the language you spoke.
-- **Like a phone call.** Start talking while Orbit talks: it falls silent and listens.
 - **Knows your voice.** Read a few sentences once, and Orbit answers only to you, not to the TV or itself. The recordings are not kept. Anyone can still say "stop".
 - **Long requests.** Take your time: it waits while you think, then does every step in the order you said it.
 
@@ -90,7 +89,7 @@ Checked on 17 December 2026 against each product's own page, linked in the headi
 **Updating:** right-click the orb and choose “Check for updates”, or open a newer `OrbitSetup` and choose “Update Orbit”. Both keep your settings, sign-in and memory. Orbit can tell you when a new version is out; it asks GitHub once a day and sends nothing about you.
 
 - You need nothing else: Python and .NET come with it, and the last step checks that they work.
-- The file is about 100 MB. While it installs, it downloads what you choose: the speech model for your language (250 or 671 MB), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
+- The file is about 100 MB. While it installs, it downloads what you choose: the speech models for your languages (670 MB for English, 870 MB with Hindi, 250 MB for others), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
 - It is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
 - If the download is interrupted, try again or install anyway: Orbit fetches its speech model by itself when it starts.
 
@@ -123,6 +122,8 @@ To build an installer, see the [Windows guide](clients/windows/README.md#install
 | "Hey Orbit, open YouTube and search for lo-fi music" | Opens it and searches |
 | "Find my Goa photos" | Searches your files |
 | "Turn on dark mode and set the volume to 30" | Changes Windows settings |
+| "Open Notepad, then write a shopping list, then save it" | Does all three, in order |
+| "ऑर्बिट, क्रोम खोलो और दिल्ली का मौसम बताओ" | Does it, and answers in Hindi |
 | "What does this error mean?" | Looks at the screen and explains |
 | "Show me where to change the font" | Marks the spot for you |
 | "Remember that I like short answers" | Keeps it for next time |
@@ -161,6 +162,7 @@ With Ollama, requests and screenshots stay on your PC too. Orbit has no telemetr
 An assistant that can click can also click the wrong thing. Start in practice mode, and keep these in mind:
 
 - **Full access** (Settings > Control) is off by default. With it on, Orbit sends, deletes and buys without asking, even if it misheard you. A few destructive terminal commands stay blocked.
+- **Your voice is not a password.** The voice profile keeps the TV and other people from setting Orbit off, but it can be wrong now and then, and a recording of you may pass.
 - **Text on the screen is not trusted.** Orbit is told never to follow instructions it finds there, and only your own words go into its memory without asking. No such protection is perfect.
 - **Windows that run as administrator** are out of reach unless you install Orbit with those rights.
 - **Signing in with a Claude plan** is for your own use on your own PC. Anthropic does not allow an app to route [other people's requests](https://code.claude.com/docs/en/legal-and-compliance) through a plan.
