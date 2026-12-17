@@ -36,7 +36,7 @@ import time
 import unicodedata
 import zipfile
 from collections import deque
-from contextlib import aclosing
+from contextlib import aclosing, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -494,7 +494,8 @@ class Engine:
                 raise RuntimeError(f"no key for speech-to-text {stt.name}; pick the on-device model in Settings")
             if isinstance(stt, local_speech.LocalTranscription):
                 await stt.warm()
-                await asyncio.to_thread(SpeechVAD().feed, bytes(2048))
+                with suppress(ImportError):
+                    await asyncio.to_thread(SpeechVAD().feed, bytes(2048))
             self.stt = stt
         except Exception as exc:
             self.emit("error", message=f"Voice is off: {exc}")
@@ -864,14 +865,13 @@ class Engine:
 
     def _level(self, pcm: bytes) -> None:
         """How loud the microphone is, 0 to 1, for the orb."""
-        import numpy as np
+        from .audio import rms_dbfs
 
         now = time.monotonic()
         if now - self._level_at < 0.08 or not pcm:
             return
         self._level_at = now
-        rms = float(np.sqrt(np.mean(np.frombuffer(pcm, "<i2").astype("f4") ** 2))) / 32768
-        self.emit("level", v=round(min(1.0, rms * 8), 2))
+        self.emit("level", v=round(min(1.0, 10 ** (rms_dbfs(pcm) / 20) * 8), 2))
 
     async def _transcribe(self, pcm: bytes, rate: int, ready: str | None = None) -> str:
         """`ready`: the transcript, when it was made early (audio/early.py)."""

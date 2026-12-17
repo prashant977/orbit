@@ -201,14 +201,15 @@ def test_claude_models_that_think_get_room_for_the_answer(model, thinks):
 
 @pytest.mark.parametrize("tap", [True, False])
 def test_a_held_key_records_through_pauses_and_a_tap_stops_at_one(monkeypatch, tap):
-    import numpy as np
+    import array
+    import math
 
     from orbit import audio
     from orbit.desktop import Engine
 
     rate, n = 16000, 320
     quiet = bytes(n * 2)
-    tone = (np.sin(np.arange(n) * 0.2) * 12000).astype("<i2").tobytes()
+    tone = array.array("h", (int(math.sin(i * 0.2) * 12000) for i in range(n))).tobytes()
     fed = [quiet] * 30 + [tone] * 40 + [quiet] * 100 + [tone] * 40
     sent = 0
     engine = Engine(None, live=False, emit=lambda *a, **k: None)
