@@ -1,99 +1,110 @@
+<h1 align="center">Orbit</h1>
+
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/orbit-logo-dark.png">
-    <img src="assets/orbit-logo-light.png" alt="Orbit" width="340">
-  </picture>
+  <a href="https://prashant977.github.io/orbit/#video"><img src="assets/readme/hero.png" alt="Talk to your PC. It does the work. Orbit is an open-source voice assistant for Windows, in English and Hindi. Watch the video, 52 seconds."></a>
 </p>
 
-<p align="center"><b>Talk to your PC. It does the work.</b></p>
+<p align="center">
+  <a href="https://github.com/prashant977/orbit/releases/latest"><img src="assets/readme/download.png" alt="Download for Windows" height="52"></a>
+  &nbsp;
+  <a href="https://prashant977.github.io/orbit/"><img src="assets/readme/website.png" alt="Visit the website" height="52"></a>
+</p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6fd3f0" alt="License: MIT"></a>
+  <a href="https://github.com/prashant977/orbit/releases/latest"><img src="https://img.shields.io/github/v/release/prashant977/orbit?label=release&color=79d8f2" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-79d8f2" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-4f6ef7" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/speech-on%20your%20PC-ff7ad0" alt="Speech is recognized on your PC">
+  <img src="https://img.shields.io/badge/speech-on%20your%20PC-ff8ad6" alt="Speech is recognized on your PC">
 </p>
 
-Orbit is an open-source voice assistant that operates Windows for you, in Hindi and English. Say "Hey Orbit, find my latest PDF and open it", and it looks at the screen, moves the mouse, types, and tells you when it is done. Your speech is turned into text on your own PC, and you choose the AI that does the thinking.
+<p align="center">
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#install">Install</a> ·
+  <a href="#things-to-try">Things to try</a> ·
+  <a href="#how-it-compares">Compare</a> ·
+  <a href="#what-leaves-your-pc">Privacy</a> ·
+  <a href="#safety">Safety</a> ·
+  <a href="docs/reference.md">Reference</a>
+</p>
 
-![The Orbit orb in five states: idle, listening, thinking, asking you in amber, and speaking](assets/orbit-states.png)
+Say "Hey Orbit, find my latest PDF and open it". Orbit looks at the screen, moves the mouse, types, and tells you when it is done. Your speech is turned into text on your own PC, and you choose the AI that does the thinking.
 
-[Website](https://prashant977.github.io/orbit/) · [Features](#features) · [Compare](#how-it-compares) · [Install](#install) · [Privacy](#what-leaves-your-pc) · [Safety](#safety) · [Reference](docs/reference.md)
+## What it does
 
-## Features
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/steps.webp" alt="A shopping list written and saved in Notepad, with three steps ticked off">
+<h3>Several steps, in order</h3>
+<p>Take your time over a long request. Orbit waits while you think, then does each step in the order you said it, in any app.</p>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/hindi.webp" alt="The volume turned down to 50 after a request in Hindi">
+<h3>Hindi and English, mixed</h3>
+<p>Two speech models listen side by side, and Orbit answers in the language you spoke.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="assets/readme/asks.webp" alt="The orb in amber, asking whether to send a message, with Allow and Don’t">
+<h3>It asks first</h3>
+<p>Before it sends, deletes or pays, Orbit turns amber and waits for you. Practice mode shows what it would do and touches nothing.</p>
+</td>
+<td width="50%" valign="top">
+<img src="assets/readme/stop.webp" alt="Orbit falls silent in the middle of a sentence after the word stop">
+<h3>Interrupt it like a call</h3>
+<p>Start talking and it falls silent and listens. “Stop” or “wait” ends what it is doing, and so does pressing Esc twice.</p>
+</td>
+</tr>
+</table>
 
-### Talk naturally
+<sub>Pictures from the video: illustrations, not screenshots.</sub>
+
+| | |
+|---|---|
+| **Knows your voice** | Read a few sentences once, and Orbit answers only to you, not to the TV or itself. The recordings are not kept. Anyone can still say "stop". |
+| **Remembers you** | "Remember that I like short answers" still holds after a restart. "Forget that" removes it. |
+| **Learns words** | "When I say X, I mean Y" corrects what it mishears. "Say Jaipur like Jye-poor" corrects how it talks. |
+| **Quick** | "Open Notepad", "volume up" and more run without any AI. Short commands took about 0.3 to 0.5 seconds to recognize on a Core i5-11300H laptop. |
+| **Your choice of AI** | Sign in with a **Claude** or **ChatGPT** plan, use a key for **Gemini, DeepSeek, OpenRouter, Anthropic or OpenAI**, or run a local model with **Ollama**. |
+
+<details>
+<summary><b>All features</b></summary>
 
 - **Wake word.** "Hey Orbit, open Notepad." Pick your own word, or hold Ctrl+Shift+Space to talk. You can type too.
-- **A real conversation.** For 90 seconds after each request you can carry on without the wake word.
-- **Interrupt it.** Start talking while Orbit talks, and it falls silent and listens, as on a call. "Stop" or "wait" also ends what it is doing, and "Orbit, make it blue instead" changes it.
-- **Natural voice.** Replies are read aloud by a voice that runs on your PC, with eight to choose from. By default it speaks only when it matters and chimes otherwise.
-- **Hindi and English, mixed as you like.** Two speech models listen side by side, and Orbit answers in the language you spoke.
-- **Knows your voice.** Read a few sentences once, and Orbit answers only to you, not to the TV or itself. The recordings are not kept. Anyone can still say "stop".
-- **Long requests.** Take your time: it waits while you think, then does every step in the order you said it.
-
-### Get things done
-
-- **Any app.** Orbit sees the screen and clicks, types, drags and scrolls the way you would.
+- **Conversation.** For 90 seconds after each request you can carry on without the wake word.
+- **Change your mind.** "Orbit, make it blue instead" changes the request it is working on.
+- **Natural voice.** Eight voices that run on your PC. By default Orbit speaks only when it matters and chimes otherwise.
+- **Any app.** It sees the screen and clicks, types, drags and scrolls the way you would.
 - **Files.** Find, open, read, copy, move, rename and recycle files by asking. It never overwrites one.
 - **Windows settings.** Volume, brightness, dark mode, wallpaper, lock, sleep, and any Settings page.
 - **Show me.** "Show me where to click" draws on your screen and touches nothing.
 - **Reads to you.** Ask it to read out the page, message or document in front of you.
-
-### Remembers you
-
-- **Facts and preferences.** "Remember that I like short answers" still holds after a restart.
-- **Your pronunciation.** "When I say X, I mean Y" corrects a word it mishears, for good.
-- **Its pronunciation.** "Say Jaipur like Jye-poor" corrects how it talks.
 - **Rules per app.** "Remember for Outlook: sign with my name."
-- **Forgets on request.** "Forget that", or "forget everything" to clear the conversation.
-
-### Quick, and light on your plan
-
-- **Instant commands.** "Open Notepad", "scroll down", "volume up", "what time is it" and more run without any AI.
-- **Fast speech recognition.** Short commands took about 0.3 to 0.5 seconds to recognize on a Core i5-11300H laptop, down from 2.6 to 4 seconds with the earlier model.
+- **Takeover.** Using the mouse or keyboard yourself stops it.
 - **Fewer tokens.** Plain questions are sent without a screenshot.
 
-### Your choice of AI
-
-Sign in with a **Claude** or **ChatGPT** plan, use a key for **Gemini, DeepSeek, OpenRouter, Anthropic or OpenAI**, or run a local model with **Ollama**.
-
-### You stay in control
-
-- **Asks first** before it sends, deletes or pays, unless you turn on full access.
-- **Practice mode** shows what it would do and touches nothing.
-- **Esc twice** stops everything. So does using the mouse or keyboard yourself.
-
-## How it compares
-
-Checked on 17 December 2026 against each product's own page, linked in the heading. "Not stated" means that page does not say, not that the answer is no.
-
-| | **Orbit** | [OpenAI Skydive](https://openai.com/index/meet-skydive/) | [Claude computer use](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer) | [Windows Copilot Actions](https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features) | [Windows Voice Access](https://support.microsoft.com/en-us/accessibility/windows/voice-access/set-up-voice-access) |
-|---|---|---|---|---|---|
-| **Runs on** | Windows 10, 11 | macOS; Windows "soon" | macOS, Windows | Windows 11 | Windows 11 |
-| **Who can use it** | Anyone, with a supported AI plan, key or local model | ChatGPT Pro (not in the EEA, UK or Switzerland) or Business Premium | Claude Pro, Max, Ultra; beta on Team and Enterprise | Windows Insiders, preview | Everyone on 22H2 or later |
-| **Open source** | Yes, MIT | No | No | No | No |
-| **Choice of AI** | Claude, ChatGPT, Gemini, DeepSeek, OpenRouter, Ollama | OpenAI's GPT-6 family | Claude | Not stated | Spoken command list |
-| **Plans tasks with several steps** | Yes | Yes | Yes | Yes | No, command by command |
-| **Voice** | Yes, with your own wake word | Yes; wake word not stated | Not stated | Not stated | Yes, with a wake phrase |
-| **Speech recognized on your PC** | Yes | No, audio goes to the model | Not stated | Not stated | Yes |
-| **Asks before risky steps** | Yes; you can turn it off | Yes, pauses a few seconds | Yes, and per app | Yes | Not stated |
-| **Remembers between sessions** | Yes, in a file on your PC | Not stated | Yes, for Cowork in the cloud | Not stated | Not stated |
-| **Maturity** | Early; a personal project | Released 14 December 2026 | Released | Experimental, off by default | Released |
-
-**Choose something else if** you use a Mac (Skydive or Claude), you want a polished product with support (any of the others), or you need dependable hands-free control offline (Voice Access).
+</details>
 
 ## Install
 
-**Download `OrbitSetup` from the [Releases page](https://github.com/prashant977/orbit/releases)** and open it. It works on Windows 10 (2004 or later) and Windows 11, 64-bit.
+1. **[Download `OrbitSetup`](https://github.com/prashant977/orbit/releases/latest)** from the latest release, for 64-bit Windows 10 (2004 or later) or Windows 11.
+2. **Open it.** Orbit is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
+3. **Follow the first start.** It asks which AI to use, lets you record your voice, and asks whether Orbit may click and type.
 
-**Updating:** right-click the orb and choose “Check for updates”, or open a newer `OrbitSetup` and choose “Update Orbit”. Both keep your settings, sign-in and memory. Orbit can tell you when a new version is out; it asks GitHub once a day and sends nothing about you.
+You need nothing else: Python and .NET come with it, and the last step checks that they work.
 
-- You need nothing else: Python and .NET come with it, and the last step checks that they work.
+<details>
+<summary><b>Download sizes and updates</b></summary>
+
 - The file is about 100 MB. While it installs, it downloads what you choose: the speech models for your languages (670 MB for English, 870 MB with Hindi, 250 MB for others), a natural voice (354 MB) and the sign-in program of your AI (up to about 300 MB).
-- It is not signed yet, so Windows may say "Windows protected your PC". Click **More info**, then **Run anyway**. A PC with Smart App Control on blocks it.
 - If the download is interrupted, try again or install anyway: Orbit fetches its speech model by itself when it starts.
+- To update, right-click the orb and choose "Check for updates", or open a newer `OrbitSetup` and choose "Update Orbit". Both keep your settings, sign-in and memory. Orbit can tell you when a new version is out; it asks GitHub once a day and sends nothing about you.
 
-### From source
+</details>
+
+<details>
+<summary><b>Run it from source</b></summary>
 
 You need [Python 3.12](https://www.python.org/downloads/) and the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
 
@@ -115,7 +126,9 @@ The first start asks which AI to use, sets up the voice, and asks whether Orbit 
 
 To build an installer, see the [Windows guide](clients/windows/README.md#installing-the-app-orbitsetupexe).
 
-### Things to try
+</details>
+
+## Things to try
 
 | Say | What happens |
 |---|---|
@@ -130,6 +143,8 @@ To build an installer, see the [Windows guide](clients/windows/README.md#install
 
 ## How it works
 
+![The Orbit orb in five states: idle, listening, thinking, asking you in amber, and speaking](assets/orbit-states.png)
+
 ```mermaid
 flowchart LR
     V[Your voice] --> S[Speech to text<br/>on your PC]
@@ -143,6 +158,25 @@ flowchart LR
     Q -->|Allow| D
     D -->|new screenshot| A
 ```
+
+## How it compares
+
+Checked on 17 December 2026 against each product's own page, linked in the heading. "Not stated" means that page does not say, not that the answer is no.
+
+| | **Orbit** | [OpenAI Skydive](https://openai.com/index/meet-skydive/) | [Claude computer use](https://support.claude.com/en/articles/14128542-let-claude-use-your-computer) | [Windows Copilot Actions](https://support.microsoft.com/en-us/windows/ai/ai-features/experimental-agentic-features) | [Windows Voice Access](https://support.microsoft.com/en-us/accessibility/windows/voice-access/set-up-voice-access) |
+|---|---|---|---|---|---|
+| **Runs on** | Windows 10, 11 | macOS; Windows "soon" | macOS, Windows | Windows 11 | Windows 11 |
+| **Who can use it** | Anyone, with a supported AI plan, key or local model | ChatGPT Pro (not in the EEA, UK or Switzerland) or Business Premium | Claude Pro, Max, Ultra; beta on Team and Enterprise | Windows Insiders, preview | Everyone on 22H2 or later |
+| **Open source** | Yes, MIT | No | No | No | No |
+| **Choice of AI** | Claude, ChatGPT, Gemini, DeepSeek, OpenRouter, Ollama | OpenAI's GPT-6 family | Claude | Not stated | Spoken command list |
+| **Plans tasks with several steps** | Yes | Yes | Yes | Yes | No, command by command |
+| **Voice** | Yes, with your own wake word | Yes; wake word not stated | Not stated | Not stated | Yes, with a wake phrase |
+| **Speech recognized on your PC** | Yes | No, audio goes to the model | Not stated | Not stated | Yes |
+| **Asks before risky steps** | Yes; you can turn it off | Yes, pauses a few seconds | Yes, and per app | Yes | Not stated |
+| **Remembers between sessions** | Yes, in a file on your PC | Not stated | Yes, for Cowork in the cloud | Not stated | Not stated |
+| **Maturity** | Early; a personal project | Released 14 December 2026 | Released | Experimental, off by default | Released |
+
+**Choose something else if** you use a Mac (Skydive or Claude), you want a polished product with support (any of the others), or you need dependable hands-free control offline (Voice Access).
 
 ## What leaves your PC
 
