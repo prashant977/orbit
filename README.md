@@ -186,7 +186,8 @@ Checked on 17 December 2026 against each product's own page, linked in the headi
 | Your voice profile | Nowhere. `%USERPROFILE%\.orbit\voice.json` holds numbers that describe your voice, no recording. Delete it in Settings > Voice |
 | Your request, recent conversation and remembered facts | The AI you chose |
 | Screenshots | The AI you chose, with requests that need the screen |
-| API keys | Windows Credential Manager, then only to the service they belong to |
+| API keys | Windows Credential Manager, then only to the service they belong to. Remove one in Settings > AI |
+| Your Claude or ChatGPT sign-in | Kept by Claude Code or Codex, not by Orbit. Sign out in Settings > AI; that signs the program out everywhere on this PC |
 | Memory | `%USERPROFILE%\.orbit\memory.json`, on your PC |
 
 With Ollama, requests and screenshots stay on your PC too. Orbit has no telemetry.

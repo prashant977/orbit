@@ -413,6 +413,25 @@ internal sealed class PanelForm : Form
         }
     }
 
+    /// <summary>A plan: its own program signs out. A key is gone already, but the engine still holds it.</summary>
+    private void SignOut(string vendor)
+    {
+        if (Settings.VendorOf(vendor) is { Plan.Length: > 0 })
+            _engine.Send(new { cmd = "sign_out", vendor });
+        else
+            StartEngine();
+    }
+
+    private void SignedOut(string vendor, bool ok, string message)
+    {
+        if (_provider.Split(':')[0] == vendor || Settings.VendorOf(_settings.Provider)?.Id == vendor)
+            StartEngine(); // it ended the AI that ran on this plan
+        if (ok)
+            _engine.Send(new { cmd = "account", vendor });
+        else
+            _form?.Signing(message);
+    }
+
     // ------------------------------------------------------------- talking
     private void HotkeyDown()
     {
@@ -772,6 +791,9 @@ internal sealed class PanelForm : Form
             case "signed_in":
                 SignedIn(Str(e, "vendor"), Bool(e, "ok"), Str(e, "message"));
                 break;
+            case "signed_out":
+                SignedOut(Str(e, "vendor"), Bool(e, "ok"), Str(e, "message"));
+                break;
             case "spoken":
                 Spoken(e.GetProperty("id").GetInt32(), Bool(e, "ok"));
                 break;
@@ -841,6 +863,7 @@ internal sealed class PanelForm : Form
         using var form = new SettingsForm(_settings, _provider, Voices, setup) { Icon = _icon };
         _form = form;
         form.SignIn += SignIn;
+        form.SignOut += SignOut;
         form.AskAccount += vendor => _engine.Send(new { cmd = "account", vendor });
         form.Hear += Preview;
         form.KnowsYou(_knowsYou, _canKnowYou);

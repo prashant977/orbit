@@ -868,3 +868,25 @@ def test_another_voice_is_told_so_only_when_it_calls_orbit(monkeypatch):
         monkeypatch, ["and now the news", "Orbit, open Chrome"], hands_wanted=True, awake_until=time.monotonic() + 90
     )
     assert ran == [] and [k for k, _ in events].count("not_you") == 1
+
+
+@pytest.mark.parametrize("provider, closed", [("claude-code:x", True), ("gemini:x", False)])
+@pytest.mark.parametrize("ok", [True, False])
+def test_signing_out_first_ends_what_runs_on_that_plan(monkeypatch, provider, closed, ok):
+    from orbit import claude_code
+
+    order = []
+
+    class Agent:
+        async def close(self):
+            order.append("closed")
+
+    e, events = engine(provider=provider)
+    e.claude = agent = Agent()
+    monkeypatch.setattr(claude_code, "find_program", lambda: "claude")
+    monkeypatch.setattr(claude_code, "sign_out", lambda exe: order.append("out") or ok)
+    asyncio.run(e.handle({"cmd": "sign_out", "vendor": "claude-code"}))
+    assert order == (["closed", "out"] if closed else ["out"])
+    assert e.claude is (None if closed else agent)
+    name, fields = events[-1]
+    assert name == "signed_out" and fields["ok"] is ok and bool(fields["message"]) is not ok

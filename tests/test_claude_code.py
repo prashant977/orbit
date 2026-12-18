@@ -58,6 +58,15 @@ def test_sign_in_is_claude_codes_own(monkeypatch, code, plan, ok):
     assert ran[0][0] == ["claude", "auth", "login", "--claudeai"] and "ANTHROPIC_API_KEY" not in ran[0][1]
 
 
+@pytest.mark.parametrize("code, plan, ok", [(0, None, True), (1, None, False), (0, "pro", False)])
+def test_sign_out_is_claude_codes_own_and_is_checked(monkeypatch, code, plan, ok):
+    ran = []
+    monkeypatch.setattr(cc.subprocess, "run", lambda a, **k: ran.append(a) or type("R", (), {"returncode": code}))
+    monkeypatch.setattr(cc, "plan", lambda exe: plan)
+    assert cc.sign_out("claude") is ok
+    assert ran == [["claude", "auth", "logout"]]
+
+
 def test_no_key_reaches_claude_code():
     env = {
         "Path": "x",

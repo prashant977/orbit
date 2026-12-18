@@ -148,7 +148,8 @@ internal sealed class SettingsForm : Form
     private readonly ComboBox _model = new() { Dock = DockStyle.Fill };
     private readonly TextBox _key = new() { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
     private readonly Label _plan = new() { Text = "Checking…", AutoSize = true, Margin = new Padding(3, 7, 3, 7) };
-    private readonly Button _signIn = new() { Text = "Sign in with Claude", AutoSize = true, Enabled = false };
+    private readonly Button _signIn = new() { Text = "Sign in with Claude", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Enabled = false };
+    private readonly Button _signOut = new() { Text = "Sign out", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Visible = false };
     private readonly ComboBox _language = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private const string DefaultWake = "Orbit", Anything = "Anything I say";
     private readonly ComboBox _wake = new() { Dock = DockStyle.Fill };
@@ -172,6 +173,9 @@ internal sealed class SettingsForm : Form
 
     /// <summary>The Sign in button was pressed, for this service.</summary>
     public event Action<string>? SignIn;
+
+    /// <summary>The user wants to sign out of this service; for one with a key, its key is deleted already.</summary>
+    public event Action<string>? SignOut;
 
     /// <summary>Another service was chosen: ask how its sign-in stands.</summary>
     public event Action<string>? AskAccount;
@@ -201,15 +205,56 @@ internal sealed class SettingsForm : Form
         _plan.Text = !installed || plan.Length == 0 ? "Not signed in"
             : plan == Selected.Plan ? "Signed in" : $"Signed in ({char.ToUpperInvariant(plan[0])}{plan[1..]})";
         _signIn.Text = plan.Length == 0 ? $"Sign in with {Selected.Plan}" : "Switch account";
-        _signIn.Enabled = true;
+        _signIn.Enabled = _signOut.Enabled = true;
         _signIn.Tag = plan;
+        _signOut.Visible = plan.Length > 0;
     }
 
     /// <summary>The sign-in is under way in the browser, or ended with `problem`.</summary>
     public void Signing(string? problem)
     {
         _plan.Text = problem ?? "Finish in your browser…";
-        _signIn.Enabled = problem is not null;
+        _signIn.Enabled = _signOut.Enabled = problem is not null;
+    }
+
+    private string SignsInWith => Selected.Id == "chatgpt" ? "Codex" : "Claude Code";
+
+    private void SignOutClicked()
+    {
+        var plan = Selected.Plan.Length > 0;
+        if (MessageBox.Show(this, plan
+                ? $"This signs {SignsInWith} out everywhere on this PC, not only in Orbit.\n\nSign out of {Selected.Plan}?"
+                : $"Orbit forgets this key. The key itself stays valid until you delete it on the service's own page.\n\nRemove the key for {Selected.Label.Replace(" (key)", "")}?",
+                _signOut.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+        if (plan)
+        {
+            _plan.Text = "Signing out…";
+            _signIn.Enabled = _signOut.Enabled = false;
+        }
+        else
+        {
+            KeyStore.Delete(Selected.Id);
+            _key.Clear();
+            ShowKey();
+            if (KeyStore.Read(Selected.Id) is not null)
+            {
+                MessageBox.Show(this, "Windows did not remove the key. Try again.", _signOut.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+        }
+        SignOut?.Invoke(Selected.Id);
+    }
+
+    /// <summary>Whether a key is saved for the chosen service.</summary>
+    private void ShowKey()
+    {
+        var saved = Selected.KeyEnv is not null && KeyStore.Read(Selected.Id) is not null;
+        _key.PlaceholderText = Selected.KeyEnv is null ? "not needed" : saved ? "saved (paste a new one to replace it)" : "paste your key";
+        _plan.Text = Selected.Plan.Length > 0 ? "Checking…" : Selected.KeyEnv is null ? "None needed" : saved ? "Key saved" : "No key yet";
+        _signOut.Text = Selected.Plan.Length > 0 ? "Sign out" : "Remove key";
+        _signOut.Enabled = true;
+        _signOut.Visible = saved; // for a plan: once it is known to be signed in
     }
 
     /// <summary>The voices, once the engine has loaded them.</summary>
@@ -231,7 +276,7 @@ internal sealed class SettingsForm : Form
             return;
         }
         if (_signIn.Tag is string { Length: > 0 } && MessageBox.Show(this,
-                $"This also changes the account that {(Selected.Id == "chatgpt" ? "Codex" : "Claude Code")} uses everywhere else on this PC.\n\nSign in with another account?",
+                $"This also changes the account that {SignsInWith} uses everywhere else on this PC.\n\nSign in with another account?",
                 "Switch account", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return;
         SignIn?.Invoke(Selected.Id);
@@ -281,12 +326,14 @@ internal sealed class SettingsForm : Form
             });
         }
         grid = Tab("AI");
-        var account = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = Padding.Empty };
+        var account = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
         account.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        account.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        account.Controls.Add(_plan, 0, 0);
-        account.Controls.Add(_signIn, 1, 0);
+        var accountButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        accountButtons.Controls.AddRange([_signIn, _signOut]);
+        account.Controls.Add(_plan);
+        account.Controls.Add(accountButtons);
         _signIn.Click += (_, _) => SignInClicked();
+        _signOut.Click += (_, _) => SignOutClicked();
         Row(grid, "AI service", _vendor);
         Row(grid, "Account", account);
         Row(grid, "Model", _model);
@@ -427,13 +474,11 @@ internal sealed class SettingsForm : Form
         _model.Text = Selected.Models.FirstOrDefault() ?? "";
         _key.Clear();
         _key.Enabled = Selected.KeyEnv is not null;
-        _key.PlaceholderText = Selected.KeyEnv is null ? "not needed"
-            : KeyStore.Read(Selected.Id) is null ? "paste your key" : "saved (paste a new one to replace it)";
         _signIn.Tag = null;
         _signIn.Visible = Selected.Plan.Length > 0 || Selected.KeyPage.Length > 0;
         _signIn.Enabled = Selected.KeyPage.Length > 0;
         _signIn.Text = Selected.KeyPage.Length > 0 ? "Get a key" : $"Sign in with {Selected.Plan}";
-        _plan.Text = Selected.Plan.Length > 0 ? "Checking…" : Selected.KeyEnv is null ? "None needed" : "Uses a key";
+        ShowKey();
         AskAccount?.Invoke(Selected.Id);
     }
 

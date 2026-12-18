@@ -88,6 +88,12 @@ async def sign_in(exe: str) -> bool:
     return window.returncode == 0 and await asyncio.to_thread(plan, exe) is not None
 
 
+def sign_out(exe: str) -> bool:
+    """Codex's own sign-out, for everything that uses Codex on this PC."""
+    done = _run([exe, "logout"])
+    return done is not None and done.returncode == 0 and plan(exe) is None
+
+
 def _tools() -> list[dict]:
     return [
         {"type": "function", "name": n, "description": d, "inputSchema": desk_tools.schema(n)}

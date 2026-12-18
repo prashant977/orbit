@@ -18,6 +18,7 @@ stdin                                   stdout ("event")
   {"cmd": "text"...} also answers: show{shape, x, y, x2, y2, label}, marks for the app to draw
   {"cmd": "prefs", "effort", "instructions"}  sent once, right after the start
   {"cmd": "account", "vendor"} | {"cmd": "sign_in", "vendor"}  account: a plan's state; signed_in: how it ended
+  {"cmd": "sign_out", "vendor"}           signed_out: how it ended. The app starts the engine again after it
   {"cmd": "stop"} | {"cmd": "quit"}       result, error, change_voice, quit_app
 
 Closing stdin ends the process, so a crashed app never leaves it listening.
@@ -671,6 +672,21 @@ class Engine:
             why = f"The sign-in did not start: {exc}"
         self.emit("signed_in", vendor=vendor, ok=ok, message=why or ("" if ok else "The sign-in was not finished."))
 
+    async def _sign_out(self, vendor: str) -> None:
+        """The plan's own sign-out. What still runs on that plan ends first:
+        it could otherwise go on, or write its sign-in back."""
+        program = self._plan_program(vendor)
+        if program is None:
+            return
+        if self.cfg.provider.split(":")[0] == vendor:
+            await self.stop("Signed out")
+            agent, self.claude = self.claude, None
+            if agent is not None:
+                await agent.close()
+        exe = program.find_program()
+        ok = exe is None or await asyncio.to_thread(program.sign_out, exe)
+        self.emit("signed_out", vendor=vendor, ok=ok, message="" if ok else "Signing out did not work. Try again.")
+
     async def _speak(self, cmd: dict) -> None:
         self._hush.set()  # one voice at a time
         self._hush = hush = threading.Event()
@@ -771,6 +787,9 @@ class Engine:
         elif kind == "sign_in":
             if self._signing_in is None or self._signing_in.done():
                 self._signing_in = asyncio.create_task(self._sign_in(str(cmd.get("vendor") or "")))
+        elif kind == "sign_out":
+            await self._cancel(self._signing_in)
+            await self._sign_out(str(cmd.get("vendor") or ""))
         elif kind == "speak":
             self._speech = asyncio.create_task(self._speak(cmd))
         elif kind == "hush":

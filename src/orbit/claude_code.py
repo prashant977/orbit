@@ -210,6 +210,24 @@ async def sign_in(exe: str) -> bool:
     return window.returncode == 0 and await asyncio.to_thread(signed_in, exe)
 
 
+def sign_out(exe: str) -> bool:
+    """Claude Code's own sign-out, which ends it for everything that uses
+    Claude Code on this PC. False when it is not certain that it worked."""
+    try:
+        done = subprocess.run(
+            [exe, "auth", "logout"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            env=child_env(),
+            cwd=str(Path.home()),
+            timeout=30,
+            creationflags=_NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0 and not signed_in(exe)
+
+
 class Desk:
     """What a running request lets Claude see and do. The engine supplies it."""
 

@@ -180,3 +180,12 @@ def test_codex_is_found_only_in_install_folders_and_gets_no_keys(tmp_path):
     assert codex_agent.find_program({**env, "ORBIT_TOOLS_DIR": str(tmp_path / "tools")}, tmp_path) == str(ours)
     child = codex_agent.child_env(env)
     assert "OPENAI_API_KEY" not in child and str(tmp_path) not in child["PATH"].split(";")
+
+
+@pytest.mark.parametrize("code, plan, ok", [(0, None, True), (1, None, False), (0, "ChatGPT", False)])
+def test_codex_signs_out_and_it_is_checked(monkeypatch, code, plan, ok):
+    ran = []
+    monkeypatch.setattr(codex_agent, "_run", lambda a: ran.append(a) or type("R", (), {"returncode": code}))
+    monkeypatch.setattr(codex_agent, "plan", lambda exe: plan)
+    assert codex_agent.sign_out("codex") is ok
+    assert ran == [["codex", "logout"]]

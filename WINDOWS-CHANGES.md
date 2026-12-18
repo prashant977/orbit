@@ -175,3 +175,11 @@ yet; restart Claude Desktop to load the new server entry.
 - English is written in English letters when both speech models heard the same
   sounds and there is no Hindi word in it.
 - The setup checks that the included Python and .NET start.
+
+## Since 0.3.1
+
+- Settings, AI has **Sign out** for a Claude or ChatGPT plan and **Remove key**
+  for a service with a key. A plan's sign-out is its own program's (`claude auth
+  logout`, `codex logout`), so it holds for everything on this PC that uses that
+  program, and Settings says so first. What still runs on the plan is ended
+  before it, and the result is checked rather than assumed.
