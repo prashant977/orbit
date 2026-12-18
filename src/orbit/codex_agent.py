@@ -36,6 +36,10 @@ def find_program(env=None, home: Path | None = None) -> str | None:
     roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
     npm = roaming / "npm/node_modules/@openai"
+    if sys.platform != "win32":
+        places = [home / ".local/bin/codex", home / ".npm-global/bin/codex"]
+        places += [Path(p, "codex") for p in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")]
+        return next((str(p) for p in places if p.is_file()), None)
     # The one in Orbit's own folder first: only an administrator can replace it.
     places = [Path(tools) / "codex/codex.exe"] if (tools := env.get("ORBIT_TOOLS_DIR")) else []
     places += [
@@ -55,6 +59,11 @@ def child_env(env=None) -> dict[str, str]:
         "PROGRAMDATA", "TEMP", "TMP", "CODEX_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE",
     }  # fmt: skip
     out = {k: v for k, v in env.items() if k.upper() in keep}
+    if sys.platform != "win32":
+        keep = {"HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"}
+        out |= {k: v for k, v in env.items() if k in keep}
+        out["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"  # npm's codex needs node
+        return out
     root = env.get("SYSTEMROOT") or env.get("SystemRoot") or r"C:\Windows"
     out["PATH"] = os.pathsep.join([os.path.join(root, "System32"), root])
     return out

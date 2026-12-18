@@ -12,6 +12,10 @@ def live_backend():
         from .windows import WindowsBackend
 
         return WindowsBackend()
+    if sys.platform.startswith("linux"):
+        from .x11 import X11Backend
+
+        return X11Backend()
     from .quartz import QuartzBackend
 
     return QuartzBackend()

@@ -1,7 +1,7 @@
 """Listen-only OS input monitor: real user input interrupts the agent, Esc x2 kills.
 
 macOS uses a CGEvent tap (kCGEventTapOptionListenOnly); Windows uses
-WH_KEYBOARD_LL / WH_MOUSE_LL hooks. Neither modifies or blocks events. Our own
+WH_KEYBOARD_LL / WH_MOUSE_LL hooks; Linux uses X11 RECORD (x11.py). None modifies or blocks events. Our own
 injected events carry OUR_TAG and are ignored. On macOS the tap needs Input
 Monitoring permission; without it the tap cannot be created and we warn instead.
 """
@@ -16,7 +16,7 @@ from typing import Callable
 from ..safety.killswitch import KillSwitch
 from .quartz import OUR_TAG
 
-ESC_KEYCODE = 0x1B if sys.platform == "win32" else 53
+ESC_KEYCODE = {"win32": 0x1B, "linux": 9}.get(sys.platform, 53)
 
 
 class UserInputMonitor:
@@ -66,6 +66,19 @@ class UserInputMonitor:
                 run_hook(self)
             except Exception as exc:
                 self.error = f"Windows input monitor failed: {exc}"
+                if self._ready.is_set():
+                    self.killswitch.trigger(self.error)
+                self._ready.set()
+            return
+        if sys.platform.startswith("linux"):
+            try:
+                from .x11 import watch, wayland
+
+                if wayland():
+                    raise RuntimeError("this is a Wayland session")
+                watch(self)
+            except Exception as exc:
+                self.error = f"The keyboard and mouse cannot be watched here: {exc}"
                 if self._ready.is_set():
                     self.killswitch.trigger(self.error)
                 self._ready.set()
@@ -137,6 +150,10 @@ class UserInputMonitor:
             from .interrupt_win import stop_hook
 
             stop_hook(self)
+            return
+        if sys.platform.startswith("linux"):
+            if stop := getattr(self, "_x11_stop", None):
+                stop()
             return
         if self._loop is not None:
             import Quartz as Q

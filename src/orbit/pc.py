@@ -16,12 +16,15 @@ import re
 import shutil
 import string
 import subprocess
+import sys
 import time
 import zipfile
 from ctypes import wintypes
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
+
+from . import pc_unix
 
 NO_WINDOW = 0x08000000
 SEARCH_S, SEARCH_RESULTS, LIST_MAX, READ_CHARS = 8.0, 20, 100, 20_000
@@ -42,7 +45,7 @@ WALLPAPERS = frozenset({".jpg", ".jpeg", ".png", ".bmp"})
 
 # Never listed, read or touched.
 _CLOSED = {"appdata", "windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "perflogs", "recovery",
-           "system volume information"}  # fmt: skip
+           "system volume information", *(["library"] if sys.platform == "darwin" else [])}  # fmt: skip
 _SECRET = re.compile(
     r"(?i)(^id_(rsa|dsa|ecdsa|ed25519)|\.(pem|key|pfx|p12|kdbx?|ppk|jks|keystore|ovpn|env|rdp)$|^\.|^wallet\.dat$|"
     r"(password|passwd|credential|secret|recovery.?code|seed.?phrase))"
@@ -86,6 +89,8 @@ class _GUID(ctypes.Structure):
 
 def known_folder(name: str) -> Path:
     """Where Windows keeps it: Desktop and Documents are often inside OneDrive."""
+    if sys.platform != "win32":
+        return pc_unix.known_folder(name)
     shell32, ole32 = ctypes.WinDLL("shell32"), ctypes.WinDLL("ole32")
     out = ctypes.c_wchar_p()
     shell32.SHGetKnownFolderPath.argtypes = [
@@ -105,12 +110,19 @@ def known_folder(name: str) -> Path:
 def _launch(what: str) -> None:
     """Open a file or Settings page. When Orbit has administrator rights, through
     Explorer, so that the program it opens in does not get them too."""
-    if ctypes.WinDLL("shell32").IsUserAnAdmin():
+    if sys.platform != "win32":
+        pc_unix.launch(what)
+    elif ctypes.WinDLL("shell32").IsUserAnAdmin():
         # Quoted by hand: Explorer splits a path at its commas otherwise.
         explorer = os.path.join(os.environ["SystemRoot"], "explorer.exe")
         subprocess.Popen(f'"{explorer}" "{what}"', creationflags=NO_WINDOW)
     else:
         os.startfile(what)
+
+
+def _hidden(st: os.stat_result) -> bool:
+    """Hidden or a system file (a leading dot is in _SECRET)."""
+    return bool(getattr(st, "st_file_attributes", 0) & 0x6 or getattr(st, "st_flags", 0) & 0x8000)
 
 
 def _size(n: float) -> str:
@@ -127,7 +139,9 @@ class Files:
     ):
         self.home = home or Path.home()
         self.folders = folders if folders is not None else {n: known_folder(n) for n in _KNOWN}
-        if drives is None:
+        if drives is None and sys.platform != "win32":
+            drives = []
+        elif drives is None:
             system = os.environ.get("SystemDrive", "C:").upper()
             get = ctypes.WinDLL("kernel32").GetDriveTypeW
             drives = [Path(f"{c}:\\") for c in string.ascii_uppercase if f"{c}:" != system and get(f"{c}:\\") in (2, 3)]
@@ -192,7 +206,7 @@ class Files:
                         name in _CLOSED
                         or name in _SKIP
                         or _SECRET.search(e.name)
-                        or e.stat(follow_symlinks=False).st_file_attributes & 0x6
+                        or _hidden(e.stat(follow_symlinks=False))
                     ):
                         continue  # hidden or system
                     is_dir = e.is_dir(follow_symlinks=False)
@@ -228,7 +242,7 @@ class Files:
             if (
                 e.name.lower() not in _CLOSED
                 and not _SECRET.search(e.name)
-                and not e.stat(follow_symlinks=False).st_file_attributes & 0x6
+                and not _hidden(e.stat(follow_symlinks=False))
             ):
                 rows.append(self._row(Path(e.path)))
         more = f"\n(and {len(rows) - LIST_MAX} more)" if len(rows) > LIST_MAX else ""
@@ -318,6 +332,9 @@ class Files:
 
     def recycle(self, path: str) -> str:
         p = self._source(path)
+        if sys.platform != "win32":
+            pc_unix.trash(p)
+            return f"Moved {p} to the Trash"
 
         class Op(ctypes.Structure):
             _fields_ = [("hwnd", wintypes.HWND), ("func", wintypes.UINT), ("src", ctypes.c_void_p), ("dst", ctypes.c_void_p),
@@ -417,6 +434,16 @@ def set_volume(percent: int) -> None:
     _endpoint_volume(work)
 
 
+def battery() -> tuple[int, bool] | None:
+    """(percent, plugged in), or None without a battery."""
+    if sys.platform != "win32":
+        return pc_unix.battery()
+    power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: plugged in, flags, percent
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(power) or power[2] > 100:
+        return None
+    return power[2], power[0] == 1
+
+
 class System:
     def __init__(self, files: Files):
         self.files = files
@@ -505,13 +532,9 @@ class System:
         return "Slept"
 
     def status(self, value: str = "") -> str:
-        class Power(ctypes.Structure):
-            _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte), ("saver", ctypes.c_ubyte),
-                        ("left", wintypes.DWORD), ("full", wintypes.DWORD)]  # fmt: skip
-
-        power, rows = Power(), [datetime.now().strftime("%A %d %B %Y, %H:%M")]
-        if ctypes.WinDLL("kernel32").GetSystemPowerStatus(ctypes.byref(power)) and power.percent <= 100:
-            rows.append(f"battery {power.percent}%, {'plugged in' if power.ac == 1 else 'on battery'}")
+        rows = [datetime.now().strftime("%A %d %B %Y, %H:%M")]
+        if power := battery():
+            rows.append(f"battery {power[0]}%, {'plugged in' if power[1] else 'on battery'}")
         try:
             level, muted = get_volume()
             rows.append(f"volume {level}%{' (muted)' if muted else ''}")
@@ -521,6 +544,9 @@ class System:
         rows.append(f"{_size(disk.free)} free of {_size(disk.total)} on {self.files.home.drive}")
         return "\n".join(rows)
 
+
+if sys.platform != "win32":
+    System, PAGES = pc_unix.System, pc_unix.PAGES
 
 FILE_ACTIONS = ("search", "list", "read", "open", "copy", "move", "new_folder", "write", "recycle")
 LOOKS = {"search", "list", "read", "status"}  # change nothing, so practice mode allows them

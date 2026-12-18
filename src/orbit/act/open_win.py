@@ -58,7 +58,7 @@ def clean_name(name: str) -> str:
     return re.sub(r"^(?:the|my)\s+|\s+(?:app|application|program|folder)$", "", name).strip()
 
 
-def best_match(name: str, names: list[str]) -> str | None:
+def best_match(name: str, names: list[str], aliases: dict[str, str] = ALIASES) -> str | None:
     """The entry `name` means, or None when nothing is clearly it."""
     want = clean_name(name)
     if not want:
@@ -66,10 +66,10 @@ def best_match(name: str, names: list[str]) -> str | None:
     by_key: dict[str, str] = {}
     for n in names:
         by_key.setdefault(clean_name(n), n)
-    for key in (want, ALIASES.get(want, "")):
+    for key in (want, aliases.get(want, "")):
         if key in by_key:
             return by_key[key]
-    want = ALIASES.get(want, want)
+    want = aliases.get(want, want)
     # All the words said, as whole words of the entry ("word" is not
     # "WordPad"); the shortest entry is the app, longer ones its extras.
     words = want.split()
@@ -169,6 +169,13 @@ def activate(hwnd: int, wait_s: float = 1.0) -> bool:
     return True
 
 
+def window_op(op: str) -> None:
+    hwnd = foreground()
+    if not hwnd:
+        raise RuntimeError("no window is in front")
+    _user32().ShowWindow(hwnd, {"minimize": SW_MINIMIZE, "maximize": SW_MAXIMIZE, "restore": SW_RESTORE}[op])
+
+
 def window_for(app: str, open_windows: list[tuple[int, str]]) -> int | None:
     """The front-most window of `app`. Windows titles end with the app's name
     ("notes.txt - Notepad"); a page that only mentions it does not count."""
@@ -231,3 +238,6 @@ class WindowsOpener:
         while time.monotonic() < end and foreground() == before:
             time.sleep(0.05)
         return label
+
+
+Opener = WindowsOpener

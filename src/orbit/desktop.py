@@ -45,9 +45,16 @@ from pathlib import Path
 from urllib.parse import quote_plus
 
 from . import hindi, instant
+from .act import front
+from .platforms import local_platform
 from .sounds import distance, sounds
 from .commands import GRID, MAX_TYPE_CHARS, Command, describe_command, grid_to_frame, grid_to_px, parse_line, quote
 
+BLIND = (
+    "This is a Wayland session, where Linux lets no program see the screen or use the mouse and keyboard in other "
+    "windows. Talking, files, settings, and opening apps and web pages work. For the rest, sign out, choose "
+    "“Ubuntu on Xorg” with the gear on the sign-in screen, and sign in again."
+)
 NO_SPEECH_S = 8.0  # a tap on the talk key gives up after this much silence
 MAX_LISTEN_S = 90.0
 STEP_S = 0.8  # between two built-in commands of one request: the window has to open
@@ -85,6 +92,18 @@ _P = {
     r"go forward": ["press alt+right"],
     r"undo(?: (?:that|this|it))?": ["press ctrl+z"],
 }
+if local_platform() != "windows":
+    _SAME = {  # what differs; ctrl is cmd on a Mac
+        "linux": {"press ctrl+y": "press ctrl+shift+z", "press cmd+shift+s": ""},
+        "macos": {"press cmd+d": "press f11", "press alt+tab": "press cmd+tab", "press alt+f4": "press cmd+w",
+                  "press ctrl+y": "press cmd+shift+z", "press cmd+shift+s": "press cmd+shift+5",
+                  "press cmd": "press cmd+space", "press alt+left": "press cmd+[", "press alt+right": "press cmd+]"},
+    }[local_platform()]  # fmt: skip
+    _MOD = "press cmd+" if local_platform() == "macos" else "press ctrl+"
+    _P = {
+        rx: new for rx, lines in _P.items()
+        if all(new := [_SAME.get(line, line.replace("press ctrl+", _MOD)) for line in lines])
+    }  # fmt: skip
 _PHRASES = [(re.compile(rx, re.I), lines) for rx, lines in _P.items()]
 _WINDOW = re.compile(r"(minimi[sz]e|maximi[sz]e|restore)(?: (?:this|the|it|current))?(?: window| app)?", re.I)
 _OPEN = re.compile(r"(?:launch|start|run|switch to|go to|bring up)\s+(.+)", re.I)
@@ -289,20 +308,20 @@ def quick_plan(
             return Plan("lines", ("open " + quote(url + quote_plus(m[1])),))
     if s.lower() == "scroll":
         text = "scroll down"
-    intent = instant.match(text, last_scroll=last_scroll, now=now, platform="windows", app=app)
+    intent = instant.match(text, last_scroll=last_scroll, now=now, platform=local_platform(), app=app)
     if intent is None and (m := _OPEN.fullmatch(s)):
-        intent = instant.match("open " + m[1], platform="windows", app=app)
+        intent = instant.match("open " + m[1], platform=local_platform(), app=app)
     return Plan("intent", intent=intent) if intent else None
 
 
-def window_op(op: str) -> str:
-    from .act import open_win as w
+def app_in_front() -> str:
+    w = front.here()
+    window = w.foreground()
+    return TITLE_SEPARATOR.split(w.window_title(window))[-1] if window else ""
 
-    hwnd = w.foreground()
-    if not hwnd:
-        raise RuntimeError("no window is in front")
-    show = {"minimize": w.SW_MINIMIZE, "maximize": w.SW_MAXIMIZE, "restore": w.SW_RESTORE}[op]
-    w._user32().ShowWindow(hwnd, show)
+
+def window_op(op: str) -> str:
+    front.here().window_op(op)
     return op.capitalize() + "d the window"
 
 
@@ -330,14 +349,14 @@ def instant_answer(text: str) -> str:
         return f"It's {time.strftime('%I:%M %p', now).lstrip('0')}."
     if m and not m["battery"]:
         return f"It's {time.strftime('%A', now)}, {now.tm_mday} {time.strftime('%B %Y', now)}."
-    import ctypes
+    from . import pc
 
-    power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: plugged in, flags, percent
-    if sys.platform != "win32" or not ctypes.windll.kernel32.GetSystemPowerStatus(power) or power[2] > 100:
+    if (power := pc.battery()) is None:
         return ""
+    percent, plugged = power
     if asked:
-        return hindi.battery_is(power[2], power[0] == 1)
-    return f"You have {power[2]} percent{', and it is plugged in' if power[0] == 1 else ' left'}."
+        return hindi.battery_is(percent, plugged)
+    return f"You have {percent} percent{', and it is plugged in' if plugged else ' left'}."
 
 
 _AGENTS = {"claude-code", "chatgpt", "gemini", "deepseek", "openrouter"}
@@ -345,7 +364,16 @@ _WINGET = {"claude-code": "Anthropic.ClaudeCode", "chatgpt": "OpenAI.Codex"}
 
 
 async def _install_program(vendor: str) -> None:
-    """With Windows' own installer, in a window the user can follow."""
+    """With Windows' own installer, in a window the user can follow. Elsewhere
+    with the program's own; Codex has none that needs nothing else."""
+    if sys.platform != "win32":
+        if vendor != "claude-code":
+            raise OSError("install it first: npm install -g @openai/codex")
+        from . import claude_code, terminal
+
+        get = ["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]
+        await terminal.follow(get, lambda: claude_code.find_program() is not None)
+        return
     winget = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft/WindowsApps/winget.exe"
     window = subprocess.Popen(
         [str(winget), "install", "--exact", "--id", _WINGET[vendor], "--source", "winget"],
@@ -370,6 +398,17 @@ def take_stdin():
     os.dup2(nul, 0)
     os.close(nul)
     return pipe
+
+
+class Blank:
+    """The screen, where no program may see it."""
+
+    name = "blank"
+
+    def grab(self, display, max_edge: int):
+        from PIL import Image
+
+        return Image.new("RGB", (640, 360))
 
 
 class Microphone:
@@ -454,6 +493,7 @@ class Engine:
         self._doing = self.paused = ""  # the running request; the one "wait" put aside
         self._talked = False  # the last request was spoken: keep the conversation open
         self.memory = None  # memory.Memory, from run() on
+        self.blind = False  # a Wayland session: no program may see or use the others' windows
         self.full = False  # full access: the user chose in Settings not to be asked
         self._said: deque[str] = deque(maxlen=6)  # the user's own last words
         self.picture = None  # what `sketch` copied from the screen, only in memory
@@ -493,7 +533,6 @@ class Engine:
     # ------------------------------------------------------------- lifetime
     async def run(self) -> int:
         from .act.interrupt import UserInputMonitor
-        from .act.open_win import WindowsOpener
         from .providers._http import aclose_all
         from .safety import KillSwitch
 
@@ -505,12 +544,18 @@ class Engine:
             from .audio.speaker import Profile
 
             self.profile = Profile(self.cfg.data_dir)
-        self.opener = WindowsOpener()
+        self.opener = front.here().Opener()
         self.opener.preload()
         self.killswitch = KillSwitch()
         self.monitor = UserInputMonitor(self.killswitch, on_user_input=self._on_user_input, on_kill=self._on_kill)
         self.monitor.start()
-        if self.monitor.error and self.live:
+        if sys.platform.startswith("linux") and self.live:
+            from .act.x11 import wayland
+
+            self.blind = wayland()
+        if self.blind:
+            self.emit("error", message=BLIND)
+        elif self.monitor.error and self.live:
             # Without the hooks Esc twice would not stop it: plan only.
             self.live = False
             self.emit("error", message=f"{self.monitor.error}. Orbit will only show what it would do.")
@@ -652,7 +697,7 @@ class Engine:
             if tts.installed():
                 self.tts = await asyncio.to_thread(tts.NaturalVoice)
         except Exception as exc:
-            self.emit("error", message=f"The natural voice did not start, so Windows' voice is used: {exc}")
+            self.emit("error", message=f"The natural voice did not start, so the computer's own voice is used: {exc}")
 
     async def _account(self, vendor: str) -> None:
         program = self._plan_program(vendor)
@@ -1375,9 +1420,8 @@ class Engine:
         if self.full:
             self.emit("log", text=f"Full access, not asked: {action}")
             return True
-        from .act.open_win import activate, foreground, window_title
-
-        front = foreground()
+        w = front.here()
+        window = w.foreground()
         self._confirm_n += 1
         n, answer = self._confirm_n, self.loop.create_future()
         self._confirm = (n, answer)
@@ -1386,7 +1430,7 @@ class Engine:
             id=n,
             action=action,
             reason=reason,
-            window=window_title(front) if front else "",
+            window=w.window_title(window) if window else "",
         )
         try:
             async with asyncio.timeout(CONFIRM_S):
@@ -1398,15 +1442,13 @@ class Engine:
             self._confirm = None
             self.emit("confirm_closed", id=n)
         # Keys go to the window in front: it must be the one shown in the prompt.
-        if ok and front and foreground() != front and not await asyncio.to_thread(activate, front):
+        if ok and window and w.foreground() != window and not await asyncio.to_thread(w.activate, window):
             self.emit("log", text="Not sent: another window came to the front.")
             return False
         return ok
 
     # --------------------------------------------------------------- request
     async def request(self, text: str) -> None:
-        from .act.open_win import foreground, window_title
-
         self._requested = True
         self._said.append(text)
         said = re.sub(r"[,.!?…।]+", "", text).strip()
@@ -1434,8 +1476,7 @@ class Engine:
             if self.claude is not None:
                 self.claude.remember(text, answer)
             return
-        front = foreground()
-        app = TITLE_SEPARATOR.split(window_title(front))[-1] if front else ""
+        app = app_in_front()
         app = app.replace("\u200b", "") or None  # Edge puts a zero-width space in its name
         has_model = self.has_model()
         several = steps(text)
@@ -1477,7 +1518,6 @@ class Engine:
 
     async def _act(self, text: str, plan: Plan | None) -> None:
         from .act.backend import make_input_backend
-        from .act.open_win import foreground, window_title
         from .app_notes import AppNotes
         from .act.executor import Executor
         from .brain import Brain, BrainConfig
@@ -1499,7 +1539,7 @@ class Engine:
         clock = SessionClock()
         # A triggered kill switch stays so: every request gets its own.
         self.killswitch = self.monitor.killswitch = killswitch = KillSwitch()
-        executor = Executor(make_input_backend(self.live), clock, killswitch, live=self.live)
+        executor = Executor(make_input_backend(self.live and not self.blind), clock, killswitch, live=self.live)
         executor.opener = self.opener
 
         def capture_lost() -> None:
@@ -1508,7 +1548,7 @@ class Engine:
 
         ring = FrameRing(cfg.ring_size)
         capturer = Capturer(
-            make_backend("auto", cfg.exclude_bundle_ids),
+            Blank() if self.blind else make_backend("auto", cfg.exclude_bundle_ids),
             pick_display(cfg.display),
             clock,
             ring,
@@ -1569,10 +1609,7 @@ class Engine:
                 brain.task = text
                 self.desk = desk = _Desk(self, brain, ring, clock)
                 desk.grid = self.claude.grid
-                front = foreground()
-                desk.notes = AppNotes.in_data_dir(cfg.data_dir).for_app(
-                    TITLE_SEPARATOR.split(window_title(front))[-1] if front else None
-                )
+                desk.notes = AppNotes.in_data_dir(cfg.data_dir).for_app(app_in_front() or None)
                 # This PC only (data_dir/runs), to see later why a request failed.
                 tele.event("request", text=text)
                 self._overhear()
@@ -1685,16 +1722,17 @@ class _Desk:
         return f"\nThe user just added: “{'; '.join(added)}”. Follow that from here on." if added else ""
 
     async def look(self) -> tuple[str, bytes]:
-        from .act.open_win import foreground, window_title, windows
-
+        w = front.here()
         frame = await self.ring.wait_first(timeout=5.0)
         frame = self.ring.newest() or frame
         if frame is None:
             raise RuntimeError("The screen could not be captured.")
         self.frame = frame
-        front = foreground()
-        title = window_title(front) if front else ""
-        others = [t[:80] for hwnd, t in windows() if hwnd != front and t not in _NOT_APPS][:12]
+        window = w.foreground()
+        title = w.window_title(window) if window else ""
+        others = [t[:80] for hwnd, t in w.windows() if hwnd != window and t not in _NOT_APPS][:12]
+        if self.engine.blind:
+            return BLIND + self._more(), frame.jpeg
         about = f"Screenshot {frame.width}x{frame.height}. Window in front: {title or 'none'}"
         if others:
             about += f"\nOther open windows: {'; '.join(others)}"
@@ -1720,6 +1758,9 @@ class _Desk:
         from .clock import ActionTiming
 
         brain, frame = self.brain, self.frame
+        if self.engine.blind and not all(line.strip().startswith(("open ", "wait ")) for line in lines):
+            about, jpeg = await self.look()
+            return f"Nothing ran: only open works here. {about}", jpeg
         if await self._user_is_done():
             about, jpeg = await self.look()
             return (
@@ -1796,7 +1837,6 @@ class _Desk:
         from . import sketch
         from .act.events import OSEvent
         from .act.mapping import Mapping
-        from .act.open_win import foreground
         from .clock import ActionTiming
 
         brain, engine, frame = self.brain, self.engine, self.frame
@@ -1813,6 +1853,7 @@ class _Desk:
         await brain._dispatch(cmd, timing, frame)
         if timing.extra.get("error") or timing.extra.get("skipped") or timing.extra.get("verdict") == "deny":
             return "Not drawn: " + ("; ".join(brain.feedback) or str(timing.extra.get("error") or "it was not allowed"))
+        foreground = front.here().foreground
         window, backend, ended = foreground(), brain.executor.backend, threading.Event()
 
         def stopped() -> bool:
@@ -1964,14 +2005,11 @@ class _Desk:
 
 
 # Windows' own desktop window, and Orbit's.
-_NOT_APPS = {"Program Manager", "Orbit", "Orbit orb"}
+_NOT_APPS = {"Program Manager", "Orbit", "Orbit orb", "Orbit orb - Orbit"}
 DESK_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait", "open"}
 
 
 def run(cfg, *, live: bool, wake: str = "") -> int:
-    if sys.platform != "win32":
-        print("error: orbit desktop is the Windows app's engine", file=sys.stderr)
-        return 2
     cfg.dry_run = not live
     if cfg.stt == "auto":
         from .audio import local_speech

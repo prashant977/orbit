@@ -30,6 +30,8 @@ DESC = {
     "canvas of the app in front; draws the copied picture there with the mouse, in up to about a minute). "
     "color: for a drawing in color, one of the colors copy named: draws only the parts in that color.",
 }
+if sys.platform != "win32":
+    DESC["system"] = DESC["system"].replace("Windows itself", "The computer itself")
 _TEXT, _NUMBER = {"type": "string"}, {"type": "integer"}
 _FIELDS = {
     "screen": ({}, []),

@@ -34,7 +34,8 @@ import tempfile
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from .brain.prompt import _WINDOWS_SHORTCUTS, DRAW_IN_APP, WIN_OPEN_COMMAND_LINE
+from . import terminal
+from .brain.prompt import _LINUX_SHORTCUTS, _MAC_SHORTCUTS, _WINDOWS_SHORTCUTS, DRAW_IN_APP, WIN_OPEN_COMMAND_LINE
 from .desk_tools import DESC, MAX_LINES, Agent
 
 VENDOR = "claude-code"
@@ -90,6 +91,44 @@ How to work:
 - The user speaks Hindi and English, and mixes them. Always reply in the language of their latest request, whatever was spoken before: to Hindi (in Devanagari, or in Latin letters such as "kya haal hai") in everyday Hindi written in Devanagari, to English in English. The request may spell English words and names in Devanagari ("क्रोम", "यूट्यूब"): type, search and open them in their usual spelling (Chrome, YouTube).
 - If you did what was asked and your reply only confirms it, make it a few words and end it with {QUIET}: it is then shown and not read aloud. Leave {QUIET} out when the user asked a question or wants something read or explained, when you ask them something, and when anything went wrong, is unfinished, or is not what they expect."""
 
+
+
+def _for_this_computer(text: str) -> str:
+    """The same instructions on Ubuntu and on a Mac: their shortcuts, apps and words."""
+    mac = sys.platform == "darwin"
+    lines = []
+    for line in text.splitlines():
+        if line.startswith("- Camera app"):
+            line = f'- To take a photo or record a video, open "{"Photo Booth" if mac else "Camera"}" and look for its buttons.'
+            if not mac:
+                line += ' On older Ubuntu the app is called "Cheese".'
+        elif line.startswith("- To record the screen"):
+            keys = "cmd+shift+5" if mac else "the Print Screen key's panel, opened from the system menu at the top right"
+            line = f"- To record the screen, use {keys}. Start a camera, microphone or screen recording only when the user asks for one."
+        elif line.startswith("- To write a name or words on a photo"):
+            app = "Preview (its Markup pen button, then Text)" if mac else "a picture editor such as Drawing or GIMP"
+            line = (
+                f"- To write a name or words on a photo, open it in {app}, pick a size and colour that stand out, and put "
+                "the words where they should go. Save it as a copy unless the user wants the original changed."
+            )
+        lines.append(line)
+    text = "\n".join(lines)
+    for windows, here in {
+        "this Windows PC": "this Mac" if mac else "this Ubuntu (Linux) PC",
+        _WINDOWS_SHORTCUTS: _MAC_SHORTCUTS if mac else _LINUX_SHORTCUTS,
+        "not File Explorer": "not Finder" if mac else "not the file manager",
+        "Windows Settings": "System Settings" if mac else "Settings",
+        "press ctrl+l,": "press cmd+l," if mac else "press ctrl+l,",
+        "and recycles them": "and moves them to the trash (recycle)",
+    }.items():
+        assert windows in text, windows
+        text = text.replace(windows, here)
+    return text
+
+
+if sys.platform != "win32":
+    SYSTEM = _for_this_computer(SYSTEM)
+
 _ASKS = "- Orbit asks the user itself before risky steps."
 _FULL = (
     "- The user gave you full access: nothing is asked before a step runs, so you are the only check. Do what the user "
@@ -143,6 +182,8 @@ def find_program(env=None, home: Path | None = None) -> str | None:
         return explicit if os.path.isabs(explicit) and os.path.isfile(explicit) else None
     roaming = Path(env.get("APPDATA") or home / "AppData/Roaming")
     local = Path(env.get("LOCALAPPDATA") or home / "AppData/Local")
+    if sys.platform != "win32":
+        return _unix_program(home)
     # The one Orbit's setup fetched first: only an administrator can replace it.
     places = [Path(tools) / "claude/claude.exe"] if (tools := env.get("ORBIT_TOOLS_DIR")) else []
     places += [
@@ -152,6 +193,15 @@ def find_program(env=None, home: Path | None = None) -> str | None:
     ]
     for editor in (".vscode", ".vscode-insiders", ".cursor"):
         found = (home / editor / "extensions").glob("anthropic.claude-code-*/resources/native-binary/claude.exe")
+        places += sorted(found, key=_version, reverse=True)
+    return next((str(p) for p in places if p.is_file()), None)
+
+
+def _unix_program(home: Path) -> str | None:
+    places = [home / ".local/bin/claude", home / ".claude/local/claude"]
+    places += [Path(p, "claude") for p in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin")]
+    for editor in (".vscode", ".vscode-insiders", ".cursor"):
+        found = (home / editor / "extensions").glob("anthropic.claude-code-*/resources/native-binary/claude")
         places += sorted(found, key=_version, reverse=True)
     return next((str(p) for p in places if p.is_file()), None)
 
@@ -200,6 +250,8 @@ def signed_in(exe: str) -> bool:
 async def sign_in(exe: str) -> bool:
     """Claude Code's own sign-in, in its own window: it opens the browser and
     keeps the sign-in. Orbit sees neither the password nor the token."""
+    if sys.platform != "win32":
+        return await terminal.follow([exe, "auth", "login", "--claudeai"], lambda: signed_in(exe), child_env())
     window = subprocess.Popen(
         [exe, "auth", "login", "--claudeai"],
         env=child_env(),
