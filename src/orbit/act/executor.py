@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import math
+import threading
+import time
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from ..clock import SessionClock
@@ -15,6 +18,8 @@ from .events import HeldState, OSEvent, plan_events, release_all
 from .mapping import Mapping
 
 INPUT_VERBS = {"move", "click", "double", "drag", "scroll", "type", "press", "hold", "release", "wait"}
+# A live drag: how fast it goes, within which times, and how often it moves.
+GLIDE_PX_S, GLIDE_MIN_S, GLIDE_MAX_S, GLIDE_STEP_S = 1600.0, 0.15, 0.8, 0.005
 
 
 @dataclass
@@ -94,14 +99,25 @@ class Executor:
         prev: OSEvent | None = None
         count = self.user_event_count if self.live and res.command.verb == "type" else None
         before = count() if count is not None else 0
-        posted = 0
+        posted, gliding = 0, False
         for index, ev in enumerate(res.events, 1):
             if self.killswitch.stopped:
                 res.error = "stopped by kill switch"
                 break
             if ev.kind == "sleep":
-                await asyncio.sleep(ev.ms / 1000.0)
+                if not gliding:
+                    await asyncio.sleep(ev.ms / 1000.0)
                 continue
+            if self.live and ev.kind == "mouse_drag":
+                after = res.events[index : index + 2]
+                gliding = len(after) == 2 and after[1].kind == "mouse_drag"
+                if gliding:  # on the way to the end of the same straight drag
+                    continue
+                if self.pointer is not None:
+                    await self._glide(self.pointer, ev)
+                    if self.killswitch.stopped:
+                        res.error = "stopped by kill switch"
+                        break
             if self.live and prev is not None and prev.kind == "mouse_move" and ev.kind == "mouse_down":
                 await asyncio.sleep(0.015)  # let the target see hover before the press
             if self.killswitch.stopped:
@@ -136,6 +152,33 @@ class Executor:
         if self.live and res.error:
             # The CLI reports these events as posted. Omit the unsent tail.
             del res.events[posted:]
+
+    async def _glide(self, start: tuple[float, float], end: OSEvent) -> None:
+        """Drag from `start` towards `end` the way a hand does: many small
+        steps, gently off and gently in. On a thread, because the event loop's
+        timer is too coarse on Windows (about 16 ms)."""
+        (x1, y1), x2, y2 = start, end.x, end.y
+        far = math.dist(start, (x2, y2))
+        lasts = min(GLIDE_MAX_S, max(GLIDE_MIN_S, far / GLIDE_PX_S))
+        steps = min(round(lasts / GLIDE_STEP_S), math.ceil(far / 2))
+        lock, over = threading.Lock(), False
+
+        def move() -> None:
+            began = time.perf_counter()
+            for i in range(1, steps):
+                t = i / steps
+                part = t * t * (3 - 2 * t)
+                with lock:
+                    if over or self.killswitch.stopped:
+                        return
+                    self.backend.post(replace(end, x=x1 + (x2 - x1) * part, y=y1 + (y2 - y1) * part))
+                time.sleep(max(0.0, began + lasts * t - time.perf_counter()))
+
+        try:
+            await asyncio.to_thread(move)
+        finally:
+            with lock:  # cancelled: nothing may move once the button is let go
+                over = True
 
     def release_all(self) -> list[OSEvent]:
         """Let go of every held key and button: Esc twice, a stop, a failed

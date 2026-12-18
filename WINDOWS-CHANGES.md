@@ -176,7 +176,7 @@ yet; restart Claude Desktop to load the new server entry.
   sounds and there is no Hindi word in it.
 - The setup checks that the included Python and .NET start.
 
-## Since 0.3.1
+## 0.3.2
 
 - Settings, AI has **Sign out** for a Claude or ChatGPT plan and **Remove key**
   for a service with a key. A plan's sign-out is its own program's (`claude auth
@@ -194,3 +194,5 @@ yet; restart Claude Desktop to load the new server entry.
 - "Stop work", "stop drawing", "काम बंद करो" and the like stop a running request.
   Only a bare "stop" did. Said in eight synthetic voices, "stop work", "stop
   drawing", "stop your work" and "काम बंद करो" went from never to nearly always.
+- Every drag glides: a small step each 5 ms, slow at both ends, instead of eight
+  jumps. "Stop" ends it on the way and lets the button go.
