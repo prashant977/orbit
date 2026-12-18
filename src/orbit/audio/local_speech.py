@@ -38,6 +38,7 @@ RATE = 16_000
 PARAKEET_LANGUAGES = frozenset("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
+STALE_S = 600.0  # a running download writes to its file more often than this
 
 
 UNSUPPORTED = (
@@ -311,9 +312,10 @@ def install(
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
     total = sum(size for _, size, _ in model.files.values())
     done = 0
-    for stale in folder.glob("*.part"):  # of a download that was killed
+    for stale in folder.glob("*.part"):  # of a download that was killed, not of one that runs now
         with contextlib.suppress(OSError):
-            stale.unlink()
+            if time.time() - stale.stat().st_mtime > STALE_S:
+                stale.unlink()
     client = http or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
     try:
         for name, (remote, size, sha) in model.files.items():

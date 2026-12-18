@@ -1162,6 +1162,14 @@ def cmd_voice_test(args) -> int:
     return asyncio.run(_voice_test_async(args, _config_from_args(args)))
 
 
+def cmd_app(args: argparse.Namespace) -> int:
+    try:
+        from .app import main as run_app
+    except ImportError as exc:
+        raise ConfigError(f"the app needs its extra: pip install 'orbit[desktop-app]' ({exc})") from None
+    return run_app()
+
+
 def cmd_desktop(args) -> int:
     from .desktop import run
 
@@ -1432,7 +1440,11 @@ def build_parser() -> argparse.ArgumentParser:
     vt.add_argument("--control-stdin", action="store_true", help=argparse.SUPPRESS)
     vt.set_defaults(func=cmd_voice_test)
 
-    dt = sub.add_parser("desktop", help="the Windows app's engine: JSON lines on stdin and stdout")
+    sub.add_parser("app", help="the app on Ubuntu and macOS: the orb, the panel and Settings").set_defaults(
+        func=cmd_app
+    )
+
+    dt = sub.add_parser("desktop", help="the desktop app's engine: JSON lines on stdin and stdout")
     common(dt)
     dt.add_argument("--provider", help="vendor:model")
     dt.add_argument("--decider", help="decider spec (default from config)")

@@ -53,3 +53,74 @@ jobs:
             echo "::error title=swift::$text"
             exit 1
           }
+
+  # Builds the app, installs it, and lets Orbit use the mouse, keyboard and
+  # screen of a machine nobody sits at (tests/e2e_desktop.py).
+  desktop:
+    name: desktop-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          set -o pipefail
+          clients/desktop/build.sh 2>&1 | tee build.log || {
+            echo "::error title=build::$(tail -25 build.log | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            exit 1
+          }
+          echo "::notice title=size::$(cd clients/desktop/out; ls -l *.deb *.dmg 2>/dev/null | awk '{printf "%s %s ", $5, $NF}')"
+      - name: Install (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          { grep -rls 'packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb openbox xterm xdotool dbus-x11 ./clients/desktop/out/*.deb
+      - name: Use it (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p ~/Documents ~/.local/share/applications
+          printf '[Desktop Entry]\nType=Application\nName=Orbit Test\nExec=xterm -T "Orbit Test"\n' > ~/.local/share/applications/orbit-test.desktop
+          cat > use.sh <<'EOF'
+          openbox & sleep 2
+          status=0
+          ORBIT_APP=/opt/orbit/Orbit clients/desktop/out/venv/bin/python tests/e2e_desktop.py screen.jpg || status=1
+          /opt/orbit/Orbit > app.log 2>&1 & sleep 25
+          clients/desktop/out/venv/bin/python -c "import mss, mss.tools; s = mss.MSS(); i = s.grab(s.monitors[1]); mss.tools.to_png(i.rgb, i.size, output='app.png')"
+          kill %2 || echo "::error title=app::$(tail -c 1500 app.log | tr '\n' ' ')"
+          exit $status
+          EOF
+          XDG_SESSION_TYPE=x11 xvfb-run -s "-screen 0 1280x800x24" dbus-run-session bash use.sh
+      - name: Use it (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          status=0
+          clients/desktop/out/venv/bin/python tests/e2e_desktop.py screen.jpg || status=1
+          app=clients/desktop/out/dist/Orbit.app
+          "$app/Contents/MacOS/Orbit" > app.log 2>&1 & sleep 25
+          screencapture -x app.png || true
+          kill %1 || echo "::error title=app::$(tail -c 1500 app.log | tr '\n' ' ')"
+          exit $status
+      - name: A picture of it
+        if: always()
+        run: |
+          clients/desktop/out/venv/bin/python - <<'EOF'
+          import base64, io, pathlib
+          from PIL import Image
+          for name in ("screen.jpg", "app.png"):
+              if pathlib.Path(name).exists():
+                  i = Image.open(name).convert("RGB"); i.thumbnail((1000, 1000))
+                  for q in (60, 40, 25, 12):
+                      b = io.BytesIO(); i.save(b, "JPEG", quality=q)
+                      if b.tell() < 45000: break
+                  print(f"::notice title=picture {name}::" + base64.b64encode(b.getvalue()).decode())
+          EOF

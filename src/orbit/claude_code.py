@@ -30,6 +30,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -92,7 +93,6 @@ How to work:
 - If you did what was asked and your reply only confirms it, make it a few words and end it with {QUIET}: it is then shown and not read aloud. Leave {QUIET} out when the user asked a question or wants something read or explained, when you ask them something, and when anything went wrong, is unfinished, or is not what they expect."""
 
 
-
 def _for_this_computer(text: str) -> str:
     """The same instructions on Ubuntu and on a Mac: their shortcuts, apps and words."""
     mac = sys.platform == "darwin"
@@ -103,7 +103,9 @@ def _for_this_computer(text: str) -> str:
             if not mac:
                 line += ' On older Ubuntu the app is called "Cheese".'
         elif line.startswith("- To record the screen"):
-            keys = "cmd+shift+5" if mac else "the Print Screen key's panel, opened from the system menu at the top right"
+            keys = (
+                "cmd+shift+5" if mac else "the Print Screen key's panel, opened from the system menu at the top right"
+            )
             line = f"- To record the screen, use {keys}. Start a camera, microphone or screen recording only when the user asks for one."
         elif line.startswith("- To write a name or words on a photo"):
             app = "Preview (its Markup pen button, then Text)" if mac else "a picture editor such as Drawing or GIMP"

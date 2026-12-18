@@ -13,6 +13,12 @@ from orbit import pc  # noqa: E402
 
 
 @pytest.fixture
+def no_admin(monkeypatch):
+    """GitHub's Windows runs the tests with administrator rights."""
+    monkeypatch.setattr(pc.ctypes, "WinDLL", lambda name: SimpleNamespace(IsUserAnAdmin=lambda: 0))
+
+
+@pytest.fixture
 def files(tmp_path):
     home = tmp_path / "me"
     folders = {n.lower(): home / n for n in ("Desktop", "Documents", "Pictures")}
@@ -74,7 +80,7 @@ def test_move_renames_keeps_the_extension_and_stays_inside(files):
         files.move("Desktop/kerala plan.txt", "../../x.txt")
 
 
-def test_programs_are_not_opened(files, monkeypatch):
+def test_programs_are_not_opened(files, monkeypatch, no_admin):
     opened = []
     monkeypatch.setattr(os, "startfile", opened.append)
     (files.folders["desktop"] / "setup.exe").write_bytes(b"x")
@@ -93,7 +99,7 @@ def test_with_administrator_rights_files_open_without_them(files, monkeypatch):
     assert len(ran) == 1 and "explorer.exe" in ran[0] and ran[0].endswith('goa plan.txt"')
 
 
-def test_settings_pages_and_values(files, monkeypatch):
+def test_settings_pages_and_values(files, monkeypatch, no_admin):
     opened = []
     monkeypatch.setattr(os, "startfile", opened.append)
     s = pc.System(files)

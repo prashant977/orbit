@@ -3,6 +3,7 @@ and the conversation kept between requests."""
 
 from __future__ import annotations
 
+import sys
 import time
 from collections import deque
 from typing import Callable

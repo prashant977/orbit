@@ -11,11 +11,12 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Callable
 
-from . import desk_tools
+from . import desk_tools, terminal
 from .providers import chatgpt
 from .providers.base import ProviderError
 
@@ -60,7 +61,17 @@ def child_env(env=None) -> dict[str, str]:
     }  # fmt: skip
     out = {k: v for k, v in env.items() if k.upper() in keep}
     if sys.platform != "win32":
-        keep = {"HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"}
+        keep = {
+            "HOME",
+            "USER",
+            "LOGNAME",
+            "LANG",
+            "TMPDIR",
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "XDG_RUNTIME_DIR",
+            "SSH_AUTH_SOCK",
+        }
         out |= {k: v for k, v in env.items() if k in keep}
         out["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"  # npm's codex needs node
         return out
@@ -86,6 +97,8 @@ def plan(exe: str) -> str | None:
 
 async def sign_in(exe: str) -> bool:
     """Codex's own sign-in, in its own window: it opens the browser."""
+    if sys.platform != "win32":
+        return await terminal.follow([exe, "login"], lambda: plan(exe) is not None, child_env())
     window = subprocess.Popen(
         [exe, "login"],
         env=child_env(),

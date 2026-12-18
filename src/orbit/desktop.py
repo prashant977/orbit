@@ -501,6 +501,7 @@ class Engine:
         self.setup = ""  # what the chosen AI still needs: sign_in, install or key
         self._signing_in: asyncio.Task | None = None
         self._hush = threading.Event()  # stops what is being read out
+        self._fetching: asyncio.Task | None = None  # the natural voice's download
         self.voices = None  # audio.speaker.Voices: tells who is talking
         self.profile = None  # audio.speaker.Profile: the user's voice, when they recorded it
         self._own_print: dict[str, object] = {}  # what Orbit's own voices sound like, by name
@@ -575,7 +576,7 @@ class Engine:
             self.hands_wanted = False
             self._hush.set()
             self.killswitch.trigger("Orbit closed")
-            for task in (warm, self.hands, self.job, self._signing_in):
+            for task in (warm, self.hands, self.job, self._signing_in, self._fetching):
                 await self._cancel(task)
             await self.mic.close()
             self.monitor.stop()
@@ -694,10 +695,24 @@ class Engine:
         from .audio import tts
 
         try:
+            if sys.platform != "win32" and find_spec("kokoro_onnx") and not tts.installed():
+                # The Windows setup brings it; here it comes in meanwhile, about 340 MB.
+                self._fetching = asyncio.create_task(self._fetch_voice())
             if tts.installed():
                 self.tts = await asyncio.to_thread(tts.NaturalVoice)
         except Exception as exc:
             self.emit("error", message=f"The natural voice did not start, so the computer's own voice is used: {exc}")
+
+    async def _fetch_voice(self) -> None:
+        from .audio import tts
+
+        try:
+            await asyncio.to_thread(tts.install)
+            self.tts = await asyncio.to_thread(tts.NaturalVoice)
+        except Exception as exc:
+            self.emit("log", text=f"natural voice: {exc}")
+        else:
+            self.emit("voices", voices=self._voices())
 
     async def _account(self, vendor: str) -> None:
         program = self._plan_program(vendor)
