@@ -1,4 +1,5 @@
 import asyncio
+import math
 
 import pytest
 
@@ -209,6 +210,49 @@ def test_drag_has_down_moves_up():
     kinds = [e.kind for e in plan("drag 0 0 100 100") if e.kind != "sleep"]
     assert kinds[0] == "mouse_move" and kinds[1] == "mouse_down" and kinds[-1] == "mouse_up"
     assert kinds.count("mouse_drag") == 8
+
+
+def live_drag(backend, *lines, ks=None):
+    screen = DisplayGeometry(1, 0.0, 0.0, 1000.0, 1000.0, 1.0, True)
+    frame = Frame(b"", 1000, 1000, 0.0, display=screen)
+    executor = Executor(backend, SessionClock(), ks, live=True)
+
+    async def go():
+        for line in lines:
+            result = await executor.execute(parse_line(line, width=1000, height=1000), frame)
+        return result
+
+    return asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    "lines", [("drag 100 100 700 500",), ("move 100 100", "hold mouse", "move 700 500", "release mouse")]
+)
+def test_a_live_drag_glides_in_small_steps(lines):
+    backend = DryRunBackend()
+    assert live_drag(backend, *lines).error is None
+    path = [(e.x, e.y) for e in backend.posted if e.kind == "mouse_drag"]
+    jumps = [math.dist(a, b) for a, b in zip([(100, 100), *path], path)]
+    assert len(path) > 50 and max(jumps) < 15
+    assert jumps[0] < 2 and jumps[-1] < 2  # off and in gently
+    assert path[-1] == pytest.approx((700, 500), abs=1)
+    assert all(abs((y - 100) - (x - 100) * 2 / 3) < 1 for x, y in path)  # straight
+    assert [e.kind for e in backend.posted].count("mouse_up") == 1 and backend.posted[-1].kind == "mouse_up"
+
+
+def test_a_stop_ends_a_drag_on_the_way():
+    ks = KillSwitch()
+
+    class StopHalfWay(DryRunBackend):
+        def post(self, event):
+            super().post(event)
+            if event.kind == "mouse_drag" and event.x > 300:
+                ks.trigger("stop")
+
+    backend = StopHalfWay()
+    assert live_drag(backend, "drag 100 100 700 500", ks=ks).error == "stopped by kill switch"
+    assert backend.posted[-1].kind == "mouse_up"
+    assert max(e.x for e in backend.posted if e.x is not None) < 330
 
 
 def test_parse_combo_aliases():
