@@ -11,6 +11,15 @@ from orbit import desktop
 from orbit.desktop import Engine, Plan, quick_plan, strip_wake, stuck
 
 
+MAC_KEYS = {
+    "press cmd+d": "press f11",
+    "press alt+tab": "press cmd+tab",
+    "press alt+f4": "press cmd+w",
+    "press ctrl+c": "press cmd+c",
+    "press ctrl+s": "press cmd+s",
+}
+
+
 @pytest.mark.parametrize(
     "said, lines",
     [
@@ -27,6 +36,8 @@ from orbit.desktop import Engine, Plan, quick_plan, strip_wake, stuck
     ],
 )
 def test_phrases(said, lines):
+    if sys.platform == "darwin":
+        lines = [MAC_KEYS.get(line, line) for line in lines]
     assert quick_plan(said).lines == tuple(lines)
 
 
@@ -652,7 +663,7 @@ def test_hindi_commands_run_without_a_model(said, plan):
     from orbit import hindi
 
     assert hindi.english(said) == plan
-    if plan:
+    if plan and not (plan == "take a screenshot" and sys.platform == "linux"):  # no one key for it there
         assert desktop.quick_plan(said) is not None
 
 

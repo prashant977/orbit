@@ -9,7 +9,8 @@ import pytest
 from orbit import claude_code as cc
 
 
-def test_finds_the_program_only_in_install_folders(tmp_path):
+def test_finds_the_program_only_in_install_folders(tmp_path, monkeypatch):
+    monkeypatch.setattr(cc.sys, "platform", "win32")
     ext = tmp_path / ".vscode/extensions"
     for version in ("2.1.9", "2.1.348"):
         exe = ext / f"anthropic.claude-code-{version}-win32-x64/resources/native-binary/claude.exe"
@@ -25,6 +26,14 @@ def test_finds_the_program_only_in_install_folders(tmp_path):
     assert cc.find_program({**env, "ORBIT_CLAUDE_BIN": str(planted)}, tmp_path) == str(planted)
 
 
+def test_finds_the_program_on_ubuntu_and_macos(tmp_path, monkeypatch):
+    monkeypatch.setattr(cc.sys, "platform", "linux")
+    installed = tmp_path / ".local/bin/claude"
+    installed.parent.mkdir(parents=True)
+    installed.touch()
+    assert cc.find_program({"PATH": "x"}, tmp_path) == str(installed)
+
+
 @pytest.mark.parametrize(
     "status, plan",
     [
@@ -38,6 +47,7 @@ def test_the_plan_it_is_signed_in_with(monkeypatch, status, plan):
     assert cc.plan("claude") == plan
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="elsewhere it runs in a terminal window")
 @pytest.mark.parametrize("code, plan, ok", [(0, "pro", True), (1, "pro", False), (0, None, False)])
 def test_sign_in_is_claude_codes_own(monkeypatch, code, plan, ok):
     ran = []
@@ -56,6 +66,18 @@ def test_sign_in_is_claude_codes_own(monkeypatch, code, plan, ok):
     monkeypatch.setattr(cc, "plan", lambda exe: plan)
     assert asyncio.run(cc.sign_in("claude")) is ok
     assert ran[0][0] == ["claude", "auth", "login", "--claudeai"] and "ANTHROPIC_API_KEY" not in ran[0][1]
+
+
+def test_sign_in_on_ubuntu_and_macos_uses_a_terminal_window(monkeypatch):
+    async def follow(argv, done, env):
+        assert argv == ["claude", "auth", "login", "--claudeai"] and "ANTHROPIC_API_KEY" not in env
+        return done()
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    monkeypatch.setattr(cc.sys, "platform", "linux")
+    monkeypatch.setattr(cc.terminal, "follow", follow)
+    monkeypatch.setattr(cc, "plan", lambda exe: "pro")
+    assert asyncio.run(cc.sign_in("claude")) is True
 
 
 @pytest.mark.parametrize("code, plan, ok", [(0, None, True), (1, None, False), (0, "pro", False)])

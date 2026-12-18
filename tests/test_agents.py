@@ -164,7 +164,8 @@ def test_codex_is_stopped_at_anything_else(message):
     assert desk.ran == []
 
 
-def test_codex_is_found_only_in_install_folders_and_gets_no_keys(tmp_path):
+def test_codex_is_found_only_in_install_folders_and_gets_no_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_agent.sys, "platform", "win32")
     env = {
         "APPDATA": str(tmp_path / "R"),
         "LOCALAPPDATA": str(tmp_path / "L"),

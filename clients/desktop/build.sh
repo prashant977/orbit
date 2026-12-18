@@ -13,11 +13,11 @@ version=$("$py" -c "import orbit; print(orbit.__version__)")
 
 if [ "$(uname)" = Darwin ]; then
   cp app/Resources/AppIcon.icns "$out/Orbit.icns"
-  extra=(--icon "$out/Orbit.icns" --osx-bundle-identifier io.github.prashant977.orbit.desktop)
+  extra=(--icon "$PWD/$out/Orbit.icns" --osx-bundle-identifier io.github.prashant977.orbit.desktop)
 else
   extra=()
 fi
-"$py" -m PyInstaller --noconfirm --log-level WARN --windowed --name Orbit \
+"$py" -m PyInstaller --noconfirm --log-level ERROR --windowed --name Orbit \
   --distpath "$out/dist" --workpath "$out/work" --specpath "$out" \
   --collect-all orbit --collect-all kokoro_onnx --collect-all espeakng_loader --collect-all phonemizer \
   --collect-all language_tags --collect-all segments --collect-all csvw --collect-all onnx_asr --collect-submodules keyring \

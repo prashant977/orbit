@@ -30,7 +30,7 @@ LINUX_ALIASES = {
 
 
 def foreground() -> int:
-    if wayland():
+    if wayland() or not os.environ.get("DISPLAY"):
         return 0
     d = connect()
     got = d.screen().root.get_full_property(d.intern_atom("_NET_ACTIVE_WINDOW"), 0)

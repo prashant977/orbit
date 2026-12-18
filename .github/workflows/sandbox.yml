@@ -71,19 +71,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.12"
+      - name: What the app needs from Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          { grep -rls 'packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          sudo apt-get update -q
+          sudo apt-get install -qy libegl1 libgl1 libportaudio2 libxkbcommon-x11-0 libxcb-cursor0
       - name: Build
         run: |
           set -o pipefail
           clients/desktop/build.sh 2>&1 | tee build.log || {
-            echo "::error title=build::$(tail -25 build.log | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            echo "::error title=build::$(grep -v 'WARNING' build.log | tail -25 | cut -c1-300 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
             exit 1
           }
           echo "::notice title=size::$(cd clients/desktop/out; ls -l *.deb *.dmg 2>/dev/null | awk '{printf "%s %s ", $5, $NF}')"
       - name: Install (Ubuntu)
         if: runner.os == 'Linux'
         run: |
-          { grep -rls 'packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
-          sudo apt-get update -q
           sudo apt-get install -qy xvfb openbox xterm xdotool dbus-x11 ./clients/desktop/out/*.deb
       - name: Use it (Ubuntu)
         if: runner.os == 'Linux'
