@@ -1,0 +1,55 @@
+# A throwaway Ubuntu and a throwaway Mac to try a change on, for a branch named
+# try/...: the tests there before anything reaches main. Read-only token, no secrets.
+name: Sandbox
+
+on:
+  push:
+    branches: ["try/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: python-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Tests
+        shell: bash
+        run: |
+          python -m pip install -q --disable-pip-version-check -e ".[dev]"
+          python -m pytest -p no:cacheprovider
+
+  swift:
+    name: swift
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The Mac app builds and its tests pass
+        shell: bash
+        run: |
+          set -o pipefail
+          make ci-swift 2>&1 | tee swift.log || {
+            text=$(grep -E "error:|failed|Error" swift.log | head -40 | cut -c1-400 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::error title=swift::$text"
+            exit 1
+          }

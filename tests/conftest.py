@@ -8,6 +8,7 @@ and Linux: help wanted) on the public repo. Fix the cause, then delete the line.
 
 from __future__ import annotations
 
+import os
 import sys
 
 import pytest
@@ -154,3 +155,17 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    """On GitHub, show each failure as an annotation: the log needs a sign-in, annotations do not.
+
+    GitHub keeps ten a step, so all failures go in a few of them.
+    """
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    bad = [r for kind in ("failed", "error") for r in terminalreporter.stats.get(kind, [])]
+    notes = [f"{r.nodeid}\n{str(r.longrepr)[-700:]}" for r in bad]
+    for i in range(0, min(len(notes), 45), 5):
+        text = "\n\n".join(notes[i : i + 5]).replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        terminalreporter.write_line(f"::error title={len(bad)} failed::{text}")
