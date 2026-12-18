@@ -12,8 +12,15 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# The fixture needs PyGObject, which the distribution's Python has.
-FIXTURE_PYTHON=${FIXTURE_PYTHON:-/usr/bin/python3}
+# The fixture needs PyGObject, which the distribution's Python has. When
+# /usr/bin/python3 points at another Python (update-alternatives, a PPA), the
+# first versioned one that has it is used.
+if [ -z "${FIXTURE_PYTHON:-}" ]; then
+  FIXTURE_PYTHON=/usr/bin/python3
+  for c in /usr/bin/python3 /usr/bin/python3.12 /usr/bin/python3.10; do
+    if [ -x "$c" ] && "$c" -c 'import gi' 2>/dev/null; then FIXTURE_PYTHON=$c; break; fi
+  done
+fi
 
 if [ "$(uname -s)" != "Linux" ]; then
   echo "e2e.sh runs on Linux only" >&2

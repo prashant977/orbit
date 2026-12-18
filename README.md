@@ -95,6 +95,10 @@ Say "Hey Orbit, find my latest PDF and open it". Orbit looks at the screen, move
 
 You need nothing else: Python and .NET come with it, and the last step checks that they work.
 
+Step by step, with Ollama on another drive: the [Windows guide](docs/windows.md).
+
+**Ubuntu 22.04 or 24.04:** one script puts Orbit, Ollama and the speech models in a folder you choose, on any disk, and checks that they work. See the [Ubuntu guide](docs/ubuntu.md). On Ubuntu Orbit takes typed and spoken requests in the terminal, in dry-run, guide and background modes; moving the mouse for you is Windows-only for now.
+
 <details>
 <summary><b>Download sizes and updates</b></summary>
 
@@ -207,7 +211,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 ## Status
 
-Orbit is early. The voice app has been developed on one Windows 11 laptop, the installer is not signed, and ChatGPT, Gemini and DeepSeek have so far been tested only with stand-ins. The repository also holds macOS and Linux clients that this project does not currently test.
+Orbit is early. The voice app has been developed on one Windows 11 laptop, the installer is not signed, and ChatGPT, Gemini and DeepSeek have so far been tested only with stand-ins. The repository also holds a macOS client that this project does not currently test. The Linux client, its end-to-end test on a virtual screen and the Ubuntu installer have run on Ubuntu 24.04; a real Ollama model on Ubuntu has not been tried yet by this project.
 
 ## For developers
 

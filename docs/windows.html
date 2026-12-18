@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install Orbit on Windows</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Install Orbit, the open-source voice assistant for Windows 10 and 11, set up your voice and AI, and run Ollama with its models on another drive.">
+<link rel="canonical" href="https://prashant977.github.io/orbit/windows.html">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1425;--deep:#070d19;--field:#16213d;--ink:#f1f6ff;--soft:#b9c6da;--line:#2b3a5c;--pink:#ff8ad6;--cyan:#79d8f2;--amber:#ffb04a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Figtree,"Segoe UI",system-ui,sans-serif}
+a{color:var(--cyan);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:6px}
+nav{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap;padding:18px max(5vw,20px);border-bottom:1px solid var(--line)}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav a:hover,nav a[aria-current]{color:var(--cyan)}
+.name{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px;margin-right:auto}
+main{max-width:880px;margin:auto;padding:clamp(36px,6vw,72px) max(5vw,20px) 80px}
+h1,h2,h3{font-weight:600;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(36px,5vw,54px);margin:0 0 18px}
+h2{font-size:clamp(24px,3vw,32px);margin:56px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
+h3{font-size:20px;margin:32px 0 10px}
+p,li{color:var(--soft)}
+strong{color:var(--ink);font-weight:600}
+.wide{overflow-x:auto;margin:20px 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+td:first-child{color:var(--ink);font-weight:500;width:32%}
+pre{background:#03070f;border-radius:16px;padding:20px 22px;overflow-x:auto;font:14.5px/1.7 "Cascadia Code",Consolas,monospace}
+code{font-family:"Cascadia Code",Consolas,monospace;font-size:.92em;background:var(--field);padding:2px 6px;border-radius:6px;color:var(--ink)}
+pre code{background:none;padding:0}
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 10px}
+.tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;box-shadow:inset 0 0 0 1.5px #5a6d96;color:var(--ink);text-decoration:none}
+.tabs a[aria-current]{background:var(--ink);color:#0b1425;box-shadow:none}
+footer{display:flex;flex-wrap:wrap;gap:10px 28px;padding:30px max(5vw,20px);background:var(--deep);color:var(--soft);font-size:15px}
+footer span{margin-right:auto}
+</style>
+</head>
+<body>
+<!-- Made from docs/windows.md: edit that file, then regenerate this page. -->
+<nav>
+  <a class="name" href="./"><img src="favicon.png" alt="" width="34" height="34">Orbit</a>
+  <a href="windows.html" aria-current="page">Windows guide</a>
+  <a href="ubuntu.html">Ubuntu guide</a>
+  <a href="https://github.com/prashant977/orbit">GitHub</a>
+</nav>
+<main>
+<h1>Orbit on Windows</h1>
+<div class="tabs"><a href="windows.html" aria-current="page">Windows</a><a href="ubuntu.html">Ubuntu</a></div>
+
+<h2>What you need</h2>
+<ul>
+<li>64-bit Windows 10 (version 2004 or later) or Windows 11.</li>
+<li>About 2 GB free for Orbit and its speech models, plus 6 GB for a local
+  Ollama model if you want one. Both can go on another drive (step 4).</li>
+<li>A microphone. Typing works without one.</li>
+<li>An AI: a Claude or ChatGPT plan, a key (Gemini, DeepSeek, OpenRouter,
+  Anthropic, OpenAI), or Ollama on your PC with no key and no cost.</li>
+</ul>
+<h2>1. Install</h2>
+<ol>
+<li>Download <strong><code>OrbitSetup</code></strong> from the
+   <a href="https://github.com/prashant977/orbit/releases/latest">latest release</a>
+   (about 100 MB).</li>
+<li>Open it. Orbit is not signed yet, so Windows may say "Windows protected your
+   PC": click <strong>More info</strong>, then <strong>Run anyway</strong>. A PC with Smart App Control on
+   blocks it.</li>
+<li>Windows asks for administrator rights; Orbit installs to Program Files with
+   its own Python and .NET, so there is nothing else to install.</li>
+<li>Pick your language, the voice and the AI. The setup downloads only what
+   they need: Hindi and English speech (870 MB), English only (671 MB), or
+   other languages (250 MB); the natural voice (354 MB); and the sign-in
+   program for a Claude or ChatGPT plan. Without a connection it installs the
+   rest and fetches the speech model when Orbit starts.</li>
+<li>The last step checks that Orbit's Python and .NET start on this PC.</li>
+</ol>
+<h2>2. The first start</h2>
+<p>Orbit opens with a short setup:</p>
+<ul>
+<li><strong>AI and sign-in.</strong> Sign in with your plan, paste a key, or pick
+  <strong>Ollama (runs on this PC, no key)</strong>. Keys are kept in Windows Credential
+  Manager.</li>
+<li><strong>Your voice.</strong> Read a few sentences so Orbit answers only to you, not to
+  the TV or itself. The recordings are not kept: <code>%USERPROFILE%\.orbit\voice.json</code>
+  holds numbers that describe your voice.</li>
+<li><strong>What it may do.</strong> Off means practice mode: Orbit shows what it would do and
+  touches nothing. Start there. Until the setup is finished it stays in
+  practice mode.</li>
+</ul>
+<p>Then say <strong>"Hey Orbit, open Notepad"</strong>, or hold <strong>Ctrl+Shift+Space</strong> and
+speak, or type. Say <strong>"stop"</strong>, or press <strong>Esc twice</strong>, to stop it.</p>
+<h2>3. Things to try</h2>
+<div class="wide"><table>
+<thead>
+<tr>
+<th>Say</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"Hey Orbit, open YouTube and search for lo-fi music"</td>
+<td>opens it and searches</td>
+</tr>
+<tr>
+<td>"Turn on dark mode and set the volume to 30"</td>
+<td>changes Windows settings</td>
+</tr>
+<tr>
+<td>"Open Notepad, then write a shopping list, then save it"</td>
+<td>all three, in order</td>
+</tr>
+<tr>
+<td>"ऑर्बिट, क्रोम खोलो और दिल्ली का मौसम बताओ"</td>
+<td>does it, and answers in Hindi</td>
+</tr>
+<tr>
+<td>"Show me where to change the font"</td>
+<td>marks the spot, touches nothing</td>
+</tr>
+<tr>
+<td>"Remember that I like short answers"</td>
+<td>keeps it for next time</td>
+</tr>
+</tbody>
+</table></div>
+<h2>4. Ollama on Windows, with the models on another drive</h2>
+<p>Ollama runs the AI on your own PC: no key, no cost, and screenshots stay on
+the PC.</p>
+<ol>
+<li>Install Ollama for Windows from <a href="https://ollama.com/download">ollama.com/download</a>.</li>
+<li>Keep its models on a big drive (here <code>D:</code>). In PowerShell:</li>
+</ol>
+<p><code>powershell
+   setx OLLAMA_MODELS "D:\Ollama\models"</code></p>
+<p>Then quit Ollama from the tray icon (right-click, Quit) and start it again
+   from the Start menu, so it reads the new folder.
+3. Download a model that can read the screen. With 8 GB of GPU memory or
+   16 GB of RAM:</p>
+<p><code>powershell
+   ollama pull qwen3-vl:8b</code></p>
+<p>On a smaller PC use <code>qwen3-vl:4b</code>. <code>ollama ps</code> shows whether it runs on the GPU.
+4. In Orbit: right-click the orb, <strong>Settings &gt; AI</strong>, choose
+   <strong>Ollama (runs on this PC, no key)</strong> and the model.</p>
+<h2>5. Settings worth knowing</h2>
+<ul>
+<li><strong>Settings &gt; Control &gt; Full access</strong> is off by default. With it on, Orbit
+  sends, deletes and buys without asking, even if it misheard you.</li>
+<li><strong>Administrator rights</strong>: windows that run as administrator are out of reach
+  unless you give Orbit those rights in the setup. Anything that misleads
+  the model then has them too.</li>
+<li><strong>Settings &gt; Voice</strong> deletes your voice profile. <strong>Settings &gt; AI</strong> removes a
+  saved key or signs a plan out.</li>
+</ul>
+<h2>6. Update and remove</h2>
+<ul>
+<li><strong>Update:</strong> right-click the orb, <strong>Check for updates</strong>, or open a newer
+  <code>OrbitSetup</code> and choose <strong>Update Orbit</strong>. Settings, sign-in and memory stay.</li>
+<li><strong>Remove:</strong> Windows Settings &gt; Apps &gt; Installed apps &gt; Orbit &gt; Uninstall.
+  That leaves <code>%APPDATA%\Orbit</code> and the keys in Credential Manager; delete
+  those too if you want nothing left.</li>
+</ul>
+<h2>7. Run it from source</h2>
+<p>You need <a href="https://www.python.org/downloads/">Python 3.12</a> and the
+<a href="https://dotnet.microsoft.com/download/dotnet/8.0">.NET 8 SDK</a>. To keep it on
+<code>D:</code>, clone it there:</p>
+<pre><code class="language-powershell">git clone https://github.com/prashant977/orbit.git D:\orbit
+cd D:\orbit
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e &quot;.[voice,local-stt,natural-voice]&quot;
+
+setx ORBIT_MODELS_DIR &quot;D:\orbit-models&quot;        # optional: speech models on D: (open a new terminal after)
+.venv\Scripts\orbit speech-model install hindi-english:v1
+.venv\Scripts\python -m orbit.audio.tts
+
+clients\windows\orbit-app.cmd
+</code></pre>
+<p>If you move or rename the folder later, run the <code>pip install</code> line again.
+Tests: <code>.venv\Scripts\python -m pip install -e ".[dev]"</code>, then
+<code>.venv\Scripts\python -m pytest -q tests</code>.</p>
+<h2>When something goes wrong</h2>
+<div class="wide"><table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"Windows protected your PC"</td>
+<td>More info, Run anyway (the file is not signed yet)</td>
+</tr>
+<tr>
+<td>Orbit does not hear you</td>
+<td>Windows Settings &gt; Privacy &amp; security &gt; Microphone must allow desktop apps, and the right microphone must be the Windows default (Settings &gt; System &gt; Sound)</td>
+</tr>
+<tr>
+<td>Ollama: model not found</td>
+<td><code>ollama pull qwen3-vl:8b</code>, then pick it in Settings &gt; AI</td>
+</tr>
+<tr>
+<td>It clicks the wrong thing</td>
+<td>Use practice mode, and try a larger model or a plan</td>
+</tr>
+<tr>
+<td>Anything else</td>
+<td>open an <a href="https://github.com/prashant977/orbit/issues">issue</a> with what you said and what happened</td>
+</tr>
+</tbody>
+</table></div>
+<p>More detail: the <a href="https://github.com/prashant977/orbit/blob/main/clients/windows/README.md">Windows guide for developers</a>.</p>
+</main>
+<footer><span>Orbit, MIT licensed</span><a href="./">Home</a><a href="https://github.com/prashant977/orbit#readme">README</a><a href="https://github.com/prashant977/orbit/blob/main/LICENSE">Licence</a></footer>
+</body>
+</html>

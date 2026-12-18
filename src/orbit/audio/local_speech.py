@@ -38,6 +38,8 @@ RATE = 16_000
 PARAKEET_LANGUAGES = frozenset("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
+# A .part file untouched this long is from a killed download, not one in progress.
+STALE_PART_SECONDS = 600
 
 
 UNSUPPORTED = (
@@ -311,9 +313,14 @@ def install(
         raise LocalSpeechError(f"Cannot create the speech model folder: {exc.strerror or exc}") from exc
     total = sum(size for _, size, _ in model.files.values())
     done = 0
-    for stale in folder.glob("*.part"):  # of a download that was killed
+    # Parts of a download that was killed. A part that changed in the last
+    # STALE_PART_SECONDS may be another installer's download in progress: on
+    # Linux and macOS unlinking it would succeed and make that install fail.
+    now = time.time()
+    for stale in folder.glob("*.part"):
         with contextlib.suppress(OSError):
-            stale.unlink()
+            if now - stale.stat().st_mtime > STALE_PART_SECONDS:
+                stale.unlink()
     client = http or httpx.Client(follow_redirects=True, timeout=httpx.Timeout(30.0))
     try:
         for name, (remote, size, sha) in model.files.items():
