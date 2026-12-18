@@ -183,3 +183,14 @@ yet; restart Claude Desktop to load the new server entry.
   logout`, `codex logout`), so it holds for everything on this PC that uses that
   program, and Settings says so first. What still runs on the plan is ended
   before it, and the result is checked rather than assumed.
+- **Drawing a picture.** A new tool, `sketch` (`src/orbit/sketch.py`), copies a
+  part of the screen, such as the camera's view, and draws it in the app in
+  front: the outlines and the shading traced on this PC, then drawn with the
+  mouse point by point, slower where a line bends. In colour it fills in one of
+  Paint's own colours at a time, then draws the outlines on top. It stays inside
+  the canvas, takes up to about 75 seconds (30 for each colour), and lifts the
+  pen at once on "stop", Esc twice, the user's own mouse or keyboard, or another
+  window in front.
+- "Stop work", "stop drawing", "काम बंद करो" and the like stop a running request.
+  Only a bare "stop" did. Said in eight synthetic voices, "stop work", "stop
+  drawing", "stop your work" and "काम बंद करो" went from never to nearly always.

@@ -76,6 +76,7 @@ Say "Hey Orbit, find my latest PDF and open it". Orbit looks at the screen, move
 - **Change your mind.** "Orbit, make it blue instead" changes the request it is working on.
 - **Natural voice.** Eight voices that run on your PC. By default Orbit speaks only when it matters and chimes otherwise.
 - **Any app.** It sees the screen and clicks, types, drags and scrolls the way you would.
+- **Draws.** "Draw a pencil sketch of me in Paint" traces the camera picture or photo on your screen and draws it with the mouse, in black or in color.
 - **Files.** Find, open, read, copy, move, rename and recycle files by asking. It never overwrites one.
 - **Windows settings.** Volume, brightness, dark mode, wallpaper, lock, sleep, and any Settings page.
 - **Show me.** "Show me where to click" draws on your screen and touches nothing.

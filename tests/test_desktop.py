@@ -890,3 +890,17 @@ def test_signing_out_first_ends_what_runs_on_that_plan(monkeypatch, provider, cl
     assert e.claude is (None if closed else agent)
     name, fields = events[-1]
     assert name == "signed_out" and fields["ok"] is ok and bool(fields["message"]) is not ok
+
+
+@pytest.mark.parametrize(
+    "said",
+    "stop work|stop the work|stop drawing|stop the drawing now|I said stop drawing|Orbit, stop your work|stop typing please|"
+    "Stub.|Stub work|रुको है|बस करोड़|रोको|काम रोको|काम बंद करो|काम रोक दो|ड्रॉइंग बंद करो".split("|"),
+)
+def test_stop_names_what_it_is_doing(said):
+    assert desktop.halts(said)
+
+
+@pytest.mark.parametrize("said", ["stop drawing and write my name", "बस काम करो", "draw a bus stop", "start the work"])
+def test_a_change_is_not_a_stop(said):
+    assert not desktop.halts(said)

@@ -1,4 +1,4 @@
-"""The five tools a model gets in the desktop app, the same for every provider,
+"""The six tools a model gets in the desktop app, the same for every provider,
 and the conversation kept between requests."""
 
 from __future__ import annotations
@@ -25,6 +25,10 @@ DESC = {
     "transcribed = what the user really said) | say_as (value = word = spelled the way it sounds).",
     "show": "Draw on the screen to show the user where something is, without clicking. shape: point (x, y) | "
     "circle or highlight (box from x, y to x2, y2) | arrow (from x, y to x2, y2) | clear. label: a few words.",
+    "sketch": "Draw a detailed pencil sketch of a picture that is on the screen, such as a photo or the camera's view. "
+    "action: copy (the box from x, y to x2, y2 is the picture; answers with its colors) | draw (the box is the empty "
+    "canvas of the app in front; draws the copied picture there with the mouse, in up to about a minute). "
+    "color: for a drawing in color, one of the colors copy named: draws only the parts in that color.",
 }
 _TEXT, _NUMBER = {"type": "string"}, {"type": "integer"}
 _FIELDS = {
@@ -33,6 +37,10 @@ _FIELDS = {
     "files": ({k: _TEXT for k in ("action", "path", "to", "query", "kind", "text")}, ["action"]),
     "system": ({"action": _TEXT, "value": _TEXT}, ["action"]),
     "show": ({"shape": _TEXT, **{k: _NUMBER for k in ("x", "y", "x2", "y2")}, "label": _TEXT}, ["shape"]),
+    "sketch": (
+        {"action": _TEXT, **{k: _NUMBER for k in ("x", "y", "x2", "y2")}, "color": _TEXT},
+        ["action", "x", "y", "x2", "y2"],
+    ),
 }
 
 
@@ -67,6 +75,8 @@ async def call(desk, name: str, args: object) -> tuple[str, bytes | None]:
     if name == "system":
         return await desk.system(args["action"], args.get("value", "")), None
     place = [args.get(k, 0) for k in ("x", "y", "x2", "y2")]
+    if name == "sketch":
+        return await desk.sketch(args["action"], *place, args.get("color", ""))
     return await desk.show(args["shape"], *place, args.get("label", "")), None
 
 

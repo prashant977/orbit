@@ -27,6 +27,7 @@ Closing stdin ends the process, so a crashed app never leaves it listening.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import os
 import re
@@ -103,10 +104,15 @@ _STOP = re.compile(
 )
 # "Stop" as it is really said, and heard: again and again, with a "please" or an
 # "I said", half under Orbit's own voice. Only where there is something to stop.
-_STOPS = r"stops?|stopp?ed|stopping|cancel|abort|enough|quiet|silence|shush|shut up|never ?mind|स्ट(?:ॉ|ो|ौ|ा)प+|सटॉप|कैंस[िल]+|रुको|रुकिए|रुक जाओ|रुक|बस|चुप|बंद|रद्द|छोड़ो|रहने दो"
+# The second line is how the speech models write it down when they mishear it.
+_STOPS = (
+    r"stops?|stopp?ed|stopping|cancel|abort|enough|quiet|silence|shush|shut up|never ?mind|(?:काम|ड्रॉइंग|बनाना|करना) (?:बंद|रोको?)|रोको|रोकिए|रोक दो|स्ट(?:ॉ|ो|ौ|ा)प+|सटॉप|कैंस[िल]+|रुको|रुकिए|रुक जाओ|रुक|बस|चुप|बंद|रद्द|छोड़ो|रहने दो|"
+    r"stub|stab|स्टॉब|(?:रुको|रोको|स्टॉ[पब]) है|बस करो[ड़र]़?"
+)
 _STOP_FILL = (
     r"please|plz|ok|okay|hey|hi|no|now|just|it|that|that's|thats|this|there|everything|all|right|i|said|say|to|you|can|talking|speaking|"
-    r"reading|doing|working|orbit|अरे|प्लीज़?|अभी|अब|करो|कर|दो|कर दो|करिए|कीजिए|हो जाओ|रहो|जाओ|इसे|यह|ये|सब|नहीं|भाई|यार|बोलना|ऑर्बिट|मैंने|कहा"
+    r"reading|doing|work(?:ing)?|task|job|draw(?:ing)?|sketch(?:ing)?|paint(?:ing)?|typing|writing|clicking|moving|scrolling|"
+    r"searching|the|your|immediately|orbit|अरे|प्लीज़?|अभी|अब|करो|कर|दो|कर दो|करिए|कीजिए|हो जाओ|रहो|जाओ|इसे|यह|ये|सब|नहीं|भाई|यार|बोलना|ऑर्बिट|मैंने|कहा"
 )
 _HALT = re.compile(rf"(?:(?:{_STOP_FILL})\s+)*(?:{_STOPS})(?:\s+(?:{_STOPS}|{_STOP_FILL}))*", re.I)
 _HALT_WORD = re.compile(r"(?<!\w)(?:stop|स्ट(?:ॉ|ो|ौ)प|रुको|रुक जाओ|चुप)(?!\w)", re.I)
@@ -450,6 +456,7 @@ class Engine:
         self.memory = None  # memory.Memory, from run() on
         self.full = False  # full access: the user chose in Settings not to be asked
         self._said: deque[str] = deque(maxlen=6)  # the user's own last words
+        self.picture = None  # what `sketch` copied from the screen, only in memory
         self.pc = None  # (pc.Files, pc.System), made when first needed
         self.setup = ""  # what the chosen AI still needs: sign_in, install or key
         self._signing_in: asyncio.Task | None = None
@@ -1750,6 +1757,85 @@ class _Desk:
             ran += "\nPractice mode: nothing is really clicked or typed, so the screen will not change. Say what you would do, then finish."
         brain._log("claude_act", ran=ran, window=about)
         return f"{ran}\n{about}", jpeg
+
+    async def sketch(self, action: str, x: int, y: int, x2: int, y2: int, color: str = "") -> tuple[str, bytes]:
+        """Remember a part of the screen, or draw what was remembered with the mouse."""
+        from PIL import Image
+
+        try:
+            from . import sketch
+        except ImportError:
+            return "Not done: drawing a picture needs numpy, which comes with Orbit's voice parts", self.frame.jpeg
+        if self.grid:
+            w, h = self.frame.width, self.frame.height
+            x, y, x2, y2 = grid_to_px(x, w), grid_to_px(y, h), grid_to_px(x2, w), grid_to_px(y2, h)
+        x, x2, y, y2 = min(x, x2), max(x, x2), min(y, y2), max(y, y2)
+        if action not in ("copy", "draw"):
+            said = "Not done: action is copy or draw"
+        elif x2 - x < 40 or y2 - y < 40 or x < 0 or y < 0 or x2 > self.frame.width or y2 > self.frame.height:
+            said = "Not done: the box has to be on the screenshot and at least 40 pixels wide and high"
+        elif action == "copy":
+            frame = self.ring.newest() or self.frame  # a camera's picture has moved on
+            self.engine.picture = Image.open(io.BytesIO(frame.jpeg)).crop((x, y, x2, y2))
+            said = "Copied that part of the screen. Its colors, for a drawing in color: "
+            said += ", ".join(await asyncio.to_thread(sketch.colors, self.engine.picture))
+        elif self.engine.picture is None:
+            said = "Not done: copy the picture first"
+        elif color and color not in sketch.COLORS:
+            said = f"Not done: color is one of {', '.join(sketch.COLORS)}"
+        elif not self.engine.live:
+            said = "Practice mode: nothing is drawn. Say what you would do, then finish."
+        elif await self._user_is_done():
+            said = "Nothing was drawn: the user used the mouse or keyboard. Check this new screenshot and carry on."
+        else:
+            said = await self._draw((x, y, x2, y2), color)
+        about, jpeg = await self.look()
+        return f"{said}\n{about}", jpeg
+
+    async def _draw(self, box: tuple[int, int, int, int], color: str) -> str:
+        from . import sketch
+        from .act.events import OSEvent
+        from .act.mapping import Mapping
+        from .act.open_win import foreground
+        from .clock import ActionTiming
+
+        brain, engine, frame = self.brain, self.engine, self.frame
+        to = Mapping.for_frame(frame).to_global
+        strokes = await asyncio.to_thread(sketch.plan, engine.picture, (*to(*box[:2]), *to(*box[2:])), color)
+        if not strokes:
+            return "Not done: no lines were found in that picture"
+        # The safety gate decides on the first touch of the canvas; the rest is more of the same, in the same box.
+        x, y = (round(v) for v in Mapping.for_frame(frame).to_shot(*strokes[0][0]))
+        cmd = parse_line(f"drag {x} {y} {x} {y}", width=frame.width, height=frame.height)
+        now = self.clock.now()
+        timing = ActionTiming(self.n, 1, cmd.raw, frame.t, now, now, now, now)
+        brain.new_turn()
+        await brain._dispatch(cmd, timing, frame)
+        if timing.extra.get("error") or timing.extra.get("skipped") or timing.extra.get("verdict") == "deny":
+            return "Not drawn: " + ("; ".join(brain.feedback) or str(timing.extra.get("error") or "it was not allowed"))
+        window, backend, ended = foreground(), brain.executor.backend, threading.Event()
+
+        def stopped() -> bool:
+            return (
+                ended.is_set()
+                or engine.killswitch.stopped
+                or brain.interrupted.is_set()
+                or bool(self.added)
+                or foreground() != window
+            )
+
+        try:
+            done = await asyncio.to_thread(
+                sketch.draw, strokes, lambda kind, px, py: backend.post(OSEvent("mouse_" + kind, px, py)), stopped
+            )
+        finally:
+            ended.set()
+        brain._log("claude_sketch", strokes=len(strokes), done=done)
+        if done == len(strokes):
+            return f"Drew the picture in {done} strokes."
+        return (
+            f"Stopped after {done} of {len(strokes)} strokes: the user took over, or another window came to the front."
+        )
 
     async def _do(self, tool: str, action: str, what: str, work) -> str:
         """One file or system action: asked first when it cannot be undone,

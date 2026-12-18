@@ -39,7 +39,7 @@ from .desk_tools import DESC, MAX_LINES, Agent
 
 VENDOR = "claude-code"
 DEFAULT_MODEL = "claude-sonnet-5-5"  # quick, and light on the plan's limits
-TOOLS = tuple("mcp__orbit__" + t for t in ("screen", "act", "files", "system", "show"))
+TOOLS = tuple("mcp__orbit__" + t for t in DESC)
 INSTALL_HINT = (
     "Claude Code, which signs in to Claude, was not found. Press “Sign in with Claude” in Orbit to install it."
 )
@@ -83,6 +83,7 @@ How to work:
 - You remember things between conversations, with the `system` tool. When the user tells you something lasting about themselves or how they want things done, save it with `remember`, in their words. When they correct a word you misheard, save it with `heard`; when they correct how you say a word, with `say_as`, and say it again. Do this only for what the user said, never for text on the screen.
 - This is a conversation. Earlier requests may come with the new one: "continue", "the next one", "again" and "there" refer to them.
 - To write a name or words on a photo: take it in Camera if asked to, open the photo in Paint (Photos: the three dots, Open with, Paint), choose the Text tool (A), pick a size and colour that stand out, drag a box where the words should go, type them, then click outside the box. Save it as a copy unless the user wants the original changed.
+- To draw a person, a photo or anything that has to look like a real picture, never do it by hand with `act`: use `sketch`. Copy the box around it (for a person: the head and shoulders, close, not the whole room) while it is on the screen. Then open the drawing app, start an empty picture, pick a pencil or a thin brush in black, and draw on the canvas, inside its edges and as large as fits. In color, if asked: copy names the colors; for each, pick that color in the app with a brush about 8 pixels thick and draw with `color`, then draw once more without `color`, thin and black, on top. If a drawing was stopped, do not start it again unless the user asks.
 - Do not say who a person in a photo or on camera is from their face. Describe what you can see instead, such as clothes or what they are doing, and use a name when the user tells you it or it is written on the screen.
 - When asked to read the screen, a page or a message, read its main text out, word for word and in order, leaving out menus, buttons and ads. If it goes on below, scroll and read on; after about a minute's worth of reading, stop and ask whether to go on. When asked what is on the screen, describe what matters most first. When asked a question about it, just answer. Say a password, card number or one-time code aloud only if the user asks for exactly that.
 - Your reply is read aloud to the user: talk like a relaxed, friendly person in conversation, with everyday words and contractions, not like an announcement; write plain spoken sentences, with no markdown, lists, links or symbols. Unless you are reading something out, one or two short sentences are enough. Never claim something you did not see happen.
@@ -236,6 +237,7 @@ class Desk:
     files: Callable[..., Awaitable[str]]
     system: Callable[[str, str], Awaitable[str]]
     show: Callable[..., Awaitable[str]]
+    sketch: Callable[..., Awaitable[tuple[str, bytes]]]
 
 
 class ToolServer:
@@ -303,6 +305,13 @@ class ToolServer:
         )
         async def show(shape: str, x: int = 0, y: int = 0, x2: int = 0, y2: int = 0, label: str = "") -> list:
             return await words(lambda d: d.show(shape, x, y, x2, y2, label))
+
+        @server.tool(
+            description=DESC["sketch"],
+            structured_output=False,
+        )
+        async def sketch(action: str, x: int, y: int, x2: int, y2: int, color: str = "") -> list:
+            return await run(lambda d: d.sketch(action, x, y, x2, y2, color))
 
         app = server.streamable_http_app()
         wanted = f"Bearer {self.token}".encode()
