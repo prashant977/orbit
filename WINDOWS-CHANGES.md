@@ -12,6 +12,9 @@ Orbit includes MIT-licensed code; the copyright notices are in `LICENSE`.
   Its exact version and hashes are included in
   [`scripts/brain-lock-windows.txt`](scripts/brain-lock-windows.txt), and both
   the MSI build and install check verify that microphone support imports.
+- The Windows voice path uses `SoundCard` loopback capture to cancel the
+  built-in SAPI voice from the microphone, so speaking can interrupt either
+  the natural or Windows voice locally.
 - Updated the Windows and project READMEs to explain voice setup and current
   limitations.
 - Added Windows instructions for using the existing Orbit MCP server from

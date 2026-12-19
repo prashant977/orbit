@@ -1,0 +1,9 @@
+\section*{Declarations}
+\textbf{Use of AI.} Claude (Anthropic), operated through Orbit, was used to draft
+and expand text, prepare the diagram and tables, and find and check references.
+The author is responsible for the content of this paper.
+
+\textbf{Code and data availability.} The source code (MIT license) and the raw
+latency benchmark files are in the project repository,
+\url{https://github.com/prashant977/orbit}.
+

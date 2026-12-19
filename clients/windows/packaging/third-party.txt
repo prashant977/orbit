@@ -3,6 +3,8 @@ Orbit is installed with these programs, and downloads the models you choose. Eac
 Python 3.12 (PSF License): brain\python\LICENSE.txt
 Python packages: the .dist-info folders in brain\python\Lib\site-packages
   (espeak-ng, used for pronunciation, is GPL-3.0: https://github.com/espeak-ng/espeak-ng)
+SoundCard (BSD-3-Clause): captures the Windows speaker output for local echo cancellation.
+  https://github.com/bastibe/SoundCard
 .NET 8 (MIT): https://github.com/dotnet/runtime
 OpenAI Codex CLI 0.178.0 (Apache-2.0): codex-LICENSE.txt and codex-NOTICE.txt
 Parakeet TDT 0.6B v3 speech model by NVIDIA (CC-BY-4.0), converted to ONNX and quantized:

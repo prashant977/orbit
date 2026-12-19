@@ -492,7 +492,7 @@ class Engine:
         self.tts = None  # audio.tts.NaturalVoice, when it is installed
         self.prefs: dict = {}
         self.desk: _Desk | None = None  # Claude's running request
-        self._echo = None  # audio.echo.Echo, once there is a natural voice
+        self._echo = None  # audio.echo.Echo, while a voice is being read aloud
         self._reading = ""  # what is being read out
         self.resting = False  # "wait" or "rest": idle until the wake word
         self._doing = self.paused = ""  # the running request; the one "wait" put aside
@@ -506,6 +506,9 @@ class Engine:
         self.setup = ""  # what the chosen AI still needs: sign_in, install or key
         self._signing_in: asyncio.Task | None = None
         self._hush = threading.Event()  # stops what is being read out
+        self._system_output_stop: threading.Event | None = None
+        self._system_output_thread: threading.Thread | None = None
+        self._system_output_watch: asyncio.Task | None = None
         self._fetching: asyncio.Task | None = None  # the natural voice's download
         self.voices = None  # audio.speaker.Voices: tells who is talking
         self.profile = None  # audio.speaker.Profile: the user's voice, when they recorded it
@@ -774,9 +777,12 @@ class Engine:
             self._echo = self._echo or Echo()
             self._echo.begin()
             self._reading, self._voice_name = text, str(cmd.get("voice") or "")
-            if self._speaking and (self.hands_wanted or self._talked) and self._voice_is_local():
+            if self._speaking:
                 await self._cancel(self.hands)
-                self.hands = asyncio.create_task(self._handsfree())
+                if (self.hands_wanted or self._talked) and self._voice_is_local():
+                    self.hands = asyncio.create_task(self._handsfree())
+                else:
+                    self.hands = asyncio.create_task(self._barge_monitor())
         try:
             if ok:
                 aloud = self.memory.spoken(text) if self.memory is not None else text
@@ -785,6 +791,63 @@ class Engine:
             ok = False
             self.emit("log", text=f"natural voice: {exc}")
         self.emit("spoken", id=cmd.get("id"), ok=ok)
+
+    async def _start_system_voice(self, text: str) -> None:
+        from .audio.echo import Echo, capture_system_output
+
+        await self._stop_system_output()
+        echo = self._echo = Echo()
+        echo.begin()
+        self._reading, self._voice_name = text, "Windows system voice"
+        stop, ready = threading.Event(), threading.Event()
+        errors: list[Exception] = []
+
+        def capture() -> None:
+            try:
+                capture_system_output(stop, echo, ready)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                ready.set()
+
+        thread = threading.Thread(target=capture, name="voice-loopback", daemon=True)
+        self._system_output_stop, self._system_output_thread = stop, thread
+        thread.start()
+        if not await asyncio.to_thread(ready.wait, 2.0) or errors:
+            stop.set()
+            await asyncio.to_thread(thread.join, 1.0)
+            self._system_output_stop = self._system_output_thread = None
+            why = str(errors[0]) if errors else "timed out opening the speaker"
+            self.emit("error", message=f"Can't detect speech over the Windows voice: {why}")
+            return
+        self._system_output_watch = asyncio.create_task(self._watch_system_output(thread, stop, errors, echo))
+        if (self.hands_wanted or self._talked) and self._voice_is_local():
+            self.hands = asyncio.create_task(self._handsfree())
+        else:
+            self.hands = asyncio.create_task(self._barge_monitor())
+
+    async def _watch_system_output(
+        self, thread: threading.Thread, stop: threading.Event, errors: list[Exception], echo
+    ) -> None:
+        await asyncio.to_thread(thread.join)
+        if stop.is_set() or not self._speaking or self._echo is not echo:
+            return
+        why = str(errors[0]) if errors else "speaker loopback stopped"
+        self.emit("error", message=f"Can't detect speech over the Windows voice: {why}")
+        await self._cancel(self.hands)
+        await self.mic.close()
+
+    async def _stop_system_output(self) -> None:
+        stop, thread, watch = self._system_output_stop, self._system_output_thread, self._system_output_watch
+        self._system_output_stop = self._system_output_thread = self._system_output_watch = None
+        if stop is not None:
+            stop.set()
+        if thread is not None:
+            await asyncio.to_thread(thread.join, 1.0)
+            if thread.is_alive():
+                self.emit("log", text="Windows speaker loopback did not stop within one second.")
+        if watch is not None and not watch.done() and watch is not asyncio.current_task():
+            await self._cancel(watch)
 
     async def _start_agent(self) -> None:
         from . import claude_code, codex_agent, key_agent
@@ -875,11 +938,17 @@ class Engine:
             if self._speaking:
                 await self._cancel(self.hands)
                 await self.mic.close()
+                if cmd.get("source") == "sapi":
+                    await self._start_system_voice(str(cmd.get("text") or ""))
+                else:
+                    await self._stop_system_output()
             elif self._barged:
-                pass  # the user cut in and is being heard already
+                await self._stop_system_output()
             elif not self.busy():
+                await self._stop_system_output()
                 self._hear(follow=self.awake_until > 0 and not self.resting)
             elif self.desk is not None:
+                await self._stop_system_output()
                 self._overhear()
         elif kind == "text" and self.desk is not None and (more := str(cmd.get("text") or "").strip()):
             self._tell(more)
@@ -1235,13 +1304,46 @@ class Engine:
         wake = "" if self.wake == ANYTHING else self.wake
         return halts(text, wake) or bool(self._speaking and len(text.split()) <= 4 and _HALT_WORD.search(text))
 
-    async def _is_user(self, pcm: bytes, rate: int, over_ms: int, echo) -> bool:
-        """Whether whoever goes on talking while Orbit is silent may take over.
-        With a voice profile, once there is enough of them to tell."""
+    async def _is_user(self, pcm: bytes, rate: int) -> bool:
+        """Whether a voice may take over; use the profile when one is available."""
         if not self._only_me() or self.voices is None:
             return True
-        n = over_ms * rate // 1000 * 2
-        return n >= 2 * rate and await self._who(pcm[-n:], rate) == "user"
+        from .audio import speaker
+
+        n = min(len(pcm), 2 * rate)
+        return n >= 2 * speaker.LEAST_S * rate and await self._who(pcm[-n:], rate) == "user"
+
+    async def _barge_monitor(self) -> None:
+        """Stop speech on a locally detected voice without sending mic audio to STT."""
+        echo = self._echo
+        if echo is None:
+            return
+        vad = None
+        perhaps = False
+        try:
+            async with aclosing(self.mic.chunks()) as chunks:
+                async for pcm, rate in chunks:
+                    vad = vad or self._ears(rate)
+                    vad.margin_db = vad.over_db = 9.0
+                    pcm, masked = echo.heard(pcm)
+                    events = vad.feed(pcm, emit_speech=False, masked=masked)
+                    if not self._speaking and not vad.voiced and echo.silent():
+                        return
+                    perhaps = perhaps or any(ev.kind == "start" for ev in events)
+                    if not echo.has_output or not perhaps or not vad.voiced:
+                        continue
+                    echo.duck = True
+                    if not echo.only_me(rate // 2):
+                        if await self._is_user(vad.utterance(), rate):
+                            self._barge_in()
+                            return
+                    elif any(ev.kind == "end" for ev in events):
+                        echo.duck, perhaps = False, False
+        except Exception as exc:
+            self.emit("error", message=f"Voice interruption monitor stopped: {exc}")
+        finally:
+            echo.duck = False
+            self._barged = False
 
     async def _handsfree(self) -> None:
         """Hear the room; a sentence that starts with the wake word is a request.
@@ -1283,13 +1385,15 @@ class Engine:
                         if not self.hands_wanted:
                             return
                     events = vad.feed(pcm, emit_speech=False, masked=masked and not talking)
-                    if echo and not talking:
+                    if echo and not talking and echo.has_output:
                         # Something like speech is in the room. While it is only
                         # Orbit itself, it goes on reading without a break.
                         perhaps = perhaps or any(ev.kind == "start" for ev in events)
                         ended = [ev for ev in events if ev.kind == "end"]
                         events = []
-                        if perhaps and vad.voiced and not echo.only_me(rate // 2):
+                        if perhaps and vad.voiced and echo.has_output and not echo.only_me(rate // 2):
+                            if await self._is_user(vad.utterance(), rate):
+                                self._barge_in()
                             vad.begin_here()
                             perhaps, events = False, [VADEvent("start"), *ended]
                         elif ended:
@@ -1303,9 +1407,14 @@ class Engine:
                             vad.hangover_ms = self._patience(so_far)
                     if echo and talking and not self._barged:
                         vad.hangover_ms = HELD_MS
-                    if echo and talking and not self._barged and echo.silent() and vad.voiced:
+                    if echo and talking and not self._barged and vad.voiced:
                         over_ms += len(pcm) * 500 // rate
-                        if over_ms >= OVER_MS and await self._is_user(vad.utterance(), rate, over_ms, echo):
+                        if (
+                            over_ms >= OVER_MS
+                            and echo.has_output
+                            and not echo.only_me(rate // 2)
+                            and await self._is_user(vad.utterance(), rate)
+                        ):
                             self._barge_in()
                     for ev in events:
                         talking = ev.kind != "end"

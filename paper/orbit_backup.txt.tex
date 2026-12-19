@@ -1,0 +1,122 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs,tabularx,hyperref,enumitem}
+
+\title{Orbit: An Open-Source, Bilingual Voice Agent\\for Operating Windows PCs}
+\author{Prashant Bairwa\\\url{https://github.com/prashant977/orbit}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Orbit is an open-source voice assistant for Windows that carries out spoken
+requests in ordinary desktop applications. It recognizes English and Hindi
+speech on the user's own computer, sends the resulting text (and, when needed,
+a screenshot) to a language model chosen by the user, and acts through the
+mouse, keyboard, files and system settings behind a safety gate. We describe
+its design, its contributions and its present limitations.
+\end{abstract}
+
+\section{Introduction}
+Desktop software assumes that the user can find the right menu and click the
+right control. Classic voice control replaces the hand but keeps that burden:
+the user still dictates one command at a time. Computer-using agents
+\cite{osworld} change this by letting the user state a goal. Many are
+proprietary, tied to one model provider, or make no statement about Hindi or
+mixed-language speech. Orbit explores an open alternative.
+
+\section{What Orbit Is}
+A user says, for example, ``Hey Orbit, find my latest PDF and open it''.
+Orbit transcribes the request, observes the screen, performs the steps and
+reports the result. It supports a wake word, follow-up conversation,
+interruption while it speaks, persistent local memory, per-application
+instructions, and a practice mode that shows actions without performing them.
+
+\section{Architecture}
+\begin{enumerate}[nosep]
+\item \textbf{Speech front end.} Voice activity detection (Silero)~\cite{silero}, echo
+rejection, an optional speaker profile, and on-device recognition using
+Parakeet~\cite{parakeet} and AI4Bharat IndicConformer~\cite{indicconformer} side by side, with Whisper
+\cite{whisper} for other languages.
+\item \textbf{Router.} Common commands run without a language model.
+\item \textbf{Planner.} Other requests go to the chosen model: Claude,
+ChatGPT, Gemini, DeepSeek, OpenRouter or a local model through Ollama~\cite{ollama}.
+\item \textbf{Safety gate.} Risky actions such as sending, deleting or paying
+require confirmation unless the user turns on full access.
+\item \textbf{Actuation loop.} Actions are executed and a new screenshot is
+returned to the planner until the task ends.
+\end{enumerate}
+
+\section{Toward a Different Interaction Paradigm}
+We argue for a shift from \emph{operating applications} to \emph{delegating
+outcomes}, under three conditions: speech stays on the user's machine, the
+user chooses the intelligence, and the user can stop it at any moment. For
+people who mix Hindi and English, this could remove both an interface barrier
+and a language barrier. This is a hypothesis that our future user studies must
+test, not a demonstrated result.
+
+\section{Contributions}
+Orbit builds on MIT-licensed code (see the repository's \texttt{LICENSE});
+the contributions below concern the Windows voice system.
+\begin{enumerate}[nosep]
+\item A Windows desktop agent driven by continuous speech, with interruption,
+a wake word and a floating visual indicator of its state.
+\item Bilingual Hindi--English recognition without a language setting, in which
+the more confident of two on-device models is used, and replies in the
+language spoken.
+\item Measures against self-triggering and bystanders: echo handling and a
+speaker profile stored as 192 numbers, with ``stop'' honoured from anyone.
+\item A provider-independent planner, including use of a person's own
+subscription or a fully local model.
+\item Local memory of preferences and corrections of misheard and mispronounced
+words.
+\item A public, installable, MIT-licensed implementation.
+\end{enumerate}
+
+\section{Comparison}
+\begin{table}[h]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Xcccc@{}}
+\toprule
+ & Orbit & Skydive & Claude computer use & Voice Access \\
+\midrule
+Open source & Yes & No & No & No \\
+Choice of model & Yes & No & No & n/a \\
+Multi-step planning & Yes & Yes & Yes & No \\
+Speech recognized on device & Yes & No & Not stated & Yes \\
+\bottomrule
+\end{tabularx}
+\caption{Based on each vendor's public pages, checked 17 December 2026
+\cite{skydive,claudecu,voiceaccess}.}
+\end{table}
+
+\section{Preliminary Observations}
+On one laptop (Intel Core i5-11300H), short commands took about 0.3--0.5\,s to
+recognize with Parakeet, compared with 2.6--4\,s before. These are informal
+single-machine measurements. We have not yet measured task success rate, Hindi
+or code-switched word error rate, speaker-verification error, or usability.
+
+\section{Privacy and Safety}
+Audio is processed locally and Orbit has no telemetry. With a cloud model,
+request text, recent conversation, remembered facts and screenshots are sent to
+that provider; with Ollama they remain local. On-screen text is treated as
+untrusted, but no defence against prompt injection is complete. The voice
+profile is not authentication.
+
+\section{Limitations and Future Work}
+Development has taken place on a single Windows 11 laptop, the installer is
+unsigned, and some model providers were tested only with stand-ins. Planned
+evaluation: (i) a benchmark of at least 50 desktop tasks in English, Hindi and
+mixed speech; (ii) word error rate against baselines; (iii) false accept and
+reject rates of the speaker profile; (iv) an ablation of the safety gate; and
+(v) a user study, including people with motor impairments, after ethics
+approval.
+
+\section{Conclusion}
+Orbit shows that a voice-driven desktop agent can be open, bilingual and
+flexible about which model it uses. Rigorous evaluation is the next step.
+
+\bibliographystyle{plain}\bibliography{refs}
+\end{document}

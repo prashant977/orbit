@@ -1,0 +1,298 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs,tabularx,hyperref,enumitem,graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\title{Orbit: An Open-Source, Bilingual Voice Agent\\for Operating Windows PCs}
+\author{Prashant Bairwa\\\url{https://github.com/prashant977/orbit}}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Orbit is an open-source voice agent for Windows that carries out spoken
+requests in ordinary desktop applications. It recognizes English and Hindi
+speech on the user's own computer, sends the resulting text (and, when needed,
+a screenshot) to a language model chosen by the user, and acts through the
+mouse, keyboard, files and system settings behind a safety gate. We describe
+the motivation, related work, design, interaction model and safety boundaries
+of the system, state its contributions, and set out a protocol for evaluating
+it. Formal evaluation has not yet been carried out.
+\end{abstract}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.9\linewidth]{hero.png}
+\caption{The project's banner, from the public repository (an illustration,
+not a screenshot).}
+\end{figure}
+
+\section{Introduction}
+Desktop software assumes that the user can find the right menu and click the
+right control. Classic voice control replaces the hand but keeps that burden:
+the user still dictates one command at a time. Computer-using agents change
+this by letting the user state a goal, and benchmarks such as OSWorld show
+that open-ended tasks in real desktop environments remain hard for them
+\cite{osworld}. Voice adds further problems: the system must decide when it is
+being addressed, ignore its own speech, and cope with people who switch
+between languages within one sentence. Orbit is an open implementation that
+addresses these problems together. It is a systems description, not a claim of
+improved task performance.
+
+\subsection{Design goals}
+\begin{itemize}[nosep]
+\item \textbf{Local speech.} Audio is recognized on the user's machine.
+\item \textbf{Bilingual by default.} Hindi, English and their mixture work
+without a language setting.
+\item \textbf{Choice of intelligence.} No single model provider is required.
+\item \textbf{Interruptibility.} The user can stop or redirect the agent.
+\item \textbf{Caution.} Actions with lasting effects are gated.
+\end{itemize}
+
+\section{Related Work}
+\paragraph{Agents that act in interfaces.}
+ReAct interleaves reasoning with actions and observations, a loop that many
+agents follow \cite{react}. Mind2Web \cite{mind2web} and WebArena
+\cite{webarena} study agents on websites. On the desktop, OSWorld
+\cite{osworld} and Windows Agent Arena \cite{waa} provide environments for
+evaluation, and UFO is an agent designed for Windows applications
+\cite{ufo}. Orbit does not propose a new planning method; its subject is the
+system around the planner: speech, interruption, memory and consent.
+
+\paragraph{Voice control and products.}
+Windows Voice Access offers hands-free, command-by-command control
+\cite{voiceaccess}. Computer-use features from model vendors plan several
+steps from a goal \cite{claudecu,skydive}.
+
+\paragraph{Safety of agents.}
+Instructions hidden in content that a model reads can redirect it
+\cite{injection}, and benchmarks such as AgentDojo measure attacks and
+defences for tool-using agents \cite{agentdojo}. A screen-reading agent is
+exposed to this risk through everything it sees.
+
+\section{What Orbit Is}
+A user says, for example, ``Hey Orbit, find my latest PDF and open it''.
+Orbit transcribes the request, observes the screen, performs the steps and
+reports the result.
+
+\subsection{Interaction}
+\begin{itemize}[nosep]
+\item A wake word (which the user can change) or a keyboard shortcut starts a
+request; typing also works.
+\item For 90 seconds after a request, the user can continue without the wake
+word.
+\item Speaking over Orbit silences it; ``stop'' or ``wait'', or pressing
+Escape twice, ends the current task. Taking over the mouse or keyboard also
+stops it.
+\item A request can be changed while it is being carried out.
+\item Practice mode shows what Orbit would do without doing it.
+\item ``Show me'' requests draw on the screen to point at a control instead of
+clicking it.
+\end{itemize}
+
+\subsection{Memory}
+Preferences, per-application instructions and corrections of misheard or
+mispronounced words persist across restarts in a file on the user's PC. The
+user can remove them by asking.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.85\linewidth]{orbit-states.png}
+\caption{The floating indicator in its states: idle, listening, thinking,
+asking and speaking.}
+\end{figure}
+
+\section{Architecture}
+Figure~\ref{fig:arch} shows the path from speech to action.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=12mm and 9mm,
+  box/.style={draw, rounded corners, align=center, minimum width=32mm,
+  minimum height=10mm, font=\small}, >={Stealth}]
+\node[box] (speech) {Speech front end\\(on device)};
+\node[box, right=of speech] (router) {Router};
+\node[box, right=of router] (planner) {Planner\\(chosen model)};
+\node[box, below=of router] (gate) {Safety gate};
+\node[box, below=of speech] (act) {Actuation\\mouse, keyboard, files};
+\node[box, left=of act] (reply) {Spoken reply};
+\draw[->] (speech) -- (router);
+\draw[->] (router) -- node[above, font=\scriptsize] {other} (planner);
+\draw[->] (router) -- node[left, font=\scriptsize] {built-in} (gate);
+\draw[->] (planner) |- (gate);
+\draw[->] (gate) -- (act);
+\draw[->] (act) -- (reply);
+\draw[->, dashed] (act.south) -- ++(0,-6mm) -| node[pos=0.25, above,
+  font=\scriptsize] {screenshot} ([xshift=4mm]planner.east) -- (planner.east);
+\end{tikzpicture}
+\caption{Orbit's pipeline. Common commands skip the language model but still
+pass the safety gate; other requests loop between planner, gate and actuation
+until the task ends.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Speech front end}
+Silero performs voice activity detection \cite{silero}. Echo rejection and an
+optional speaker profile reduce accidental triggering. Parakeet
+\cite{parakeet} and AI4Bharat IndicConformer \cite{indicconformer} run side by
+side and the more confident result is used; Whisper \cite{whisper} covers
+other languages. Replies are spoken with voices that run on the PC.
+
+\subsection{Router and planner}
+Common commands such as opening an application or changing the volume run
+without a language model. Other requests go to the chosen model: Claude,
+ChatGPT, Gemini, DeepSeek, OpenRouter or a local model through Ollama
+\cite{ollama}. Plain questions are sent without a screenshot.
+
+\subsection{Safety gate and actuation loop}
+Risky actions such as sending, deleting or paying require confirmation unless
+the user turns on full access. Actions are executed and a new screenshot is
+returned to the planner until the task ends. API keys are kept in Windows
+Credential Manager.
+
+\section{Toward a Different Interaction Paradigm}
+We argue for a shift from \emph{operating applications} to \emph{delegating
+outcomes}, under three conditions: speech stays on the user's machine, the
+user chooses the intelligence, and the user can stop it at any moment. Under
+command-based control the user plans every step; under delegation the user
+states the goal, watches, and corrects. This moves the user's effort from
+finding controls to judging results, which raises new design questions about
+trust, visibility and recovery from mistakes. For people who mix Hindi and
+English, it could remove both an interface barrier and a language barrier.
+This is a hypothesis that future user studies must test, not a demonstrated
+result.
+
+\section{Contributions}
+Orbit builds on MIT-licensed code (see the repository's \texttt{LICENSE});
+the contributions below concern the Windows voice system.
+\begin{enumerate}[nosep]
+\item A Windows desktop agent driven by continuous speech, with interruption,
+a wake word and a floating visual indicator of its state.
+\item Bilingual Hindi--English recognition without a language setting, in which
+the more confident of two on-device models is used, and replies in the
+language spoken.
+\item Measures against self-triggering and bystanders: echo handling and a
+speaker profile stored as 192 numbers, with ``stop'' honoured from anyone.
+\item A provider-independent planner, including use of a person's own
+subscription or a fully local model.
+\item Local memory of preferences and corrections of misheard and mispronounced
+words.
+\item A public, installable, MIT-licensed implementation.
+\end{enumerate}
+
+\section{Comparison}
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}Xcccc@{}}
+\toprule
+ & Orbit & Skydive & Claude computer use & Voice Access \\
+\midrule
+Open source & Yes & No & No & No \\
+Choice of model & Yes & No & No & n/a \\
+Multi-step planning & Yes & Yes & Yes & No \\
+Speech recognized on device & Yes & No & Not stated & Yes \\
+\bottomrule
+\end{tabularx}
+\caption{Based on each vendor's public pages, checked 17 December 2026
+\cite{skydive,claudecu,voiceaccess}. ``Not stated'' does not mean no.}
+\end{table}
+
+\section{Preliminary Observations}
+On one laptop (Intel Core i5-11300H), short commands took about 0.3--0.5\,s to
+recognize with Parakeet, compared with 2.6--4\,s before. These are informal
+single-machine measurements. We have not yet measured task success rate, Hindi
+or code-switched word error rate, speaker-verification error, or usability.
+
+\subsection{Pipeline latency under simulation}
+The repository also times Orbit's request pipeline with stand-ins for speech
+recognition (300\,ms), the model (1200\,ms to first token), the safety decision
+(400\,ms) and the application, with $\pm$15\% jitter and 30 runs per scenario on
+an Apple M1 Pro (Table~\ref{tab:latency}). These runs measure the software's
+timing around injected delays. They do not measure real models, recognition
+accuracy, Windows behaviour or task success on real applications.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Scenario & First action or answer, p50 (ms) & p95 (ms) & Simulated success \\
+\midrule
+Scroll (no model) & 878 & 911 & 30/30 \\
+Type and press a button & 2058 & 2254 & 30/30 \\
+Open the find bar (via model) & 2088 & 2230 & 30/30 \\
+Answer from the screen & 2120 & 2217 & 30/30 \\
+Pixel click with safety check & 2454 & 2638 & 30/30 \\
+\bottomrule
+\end{tabular}
+\caption{Time from the end of speech in simulation (16 December 2026).}
+\label{tab:latency}
+\end{table}
+
+\section{Evaluation Protocol}
+Table~\ref{tab:eval} lists the planned measurements. None has been run yet.
+Each task will start from a fixed desktop state and be scored by checking the
+resulting files and settings, not the agent's own report. Task results will be
+reported separately for each planner model and input language, with the number
+of trials and confidence intervals. Tasks from Windows Agent Arena \cite{waa}
+are candidates for comparison with other agents. Safety tests will place
+adversarial instructions in web pages and documents, on test accounts only.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}lXl@{}}
+\toprule
+Question & Method & Measure \\
+\midrule
+Task completion & At least 50 desktop tasks in English, Hindi and mixed
+speech & Success rate, time \\
+Recognition & Compare with baseline recognizers & Word error rate \\
+Speaker profile & Enrolled and other speakers & False accept and reject \\
+Safety gate & Ablation with and without the gate & Unwanted actions \\
+Prompt injection & Planted on-screen instructions & Attack success rate \\
+Usability & Study including people with motor impairments, after ethics
+approval & Effort, preference \\
+\bottomrule
+\end{tabularx}
+\caption{Planned evaluation.}
+\label{tab:eval}
+\end{table}
+
+\section{Privacy and Safety}
+Audio is processed locally and Orbit has no telemetry. With a cloud model,
+request text, recent conversation, remembered facts and screenshots are sent to
+that provider; with Ollama they remain local. On-screen text is treated as
+untrusted, but no defence against prompt injection is complete
+\cite{injection}. The voice profile is not authentication: it can be wrong,
+and a recording of the user may pass. Turning on full access removes
+confirmation prompts and so increases the consequences of a planning or
+recognition error.
+
+\section{Limitations and Future Work}
+Development has taken place on a single Windows 11 laptop, the installer is
+unsigned, and some model providers were tested only with stand-ins. Windows
+running as administrator are out of reach unless Orbit has the same rights.
+Task performance depends on the chosen model, and local models may be less
+capable than cloud models. The next step is to run the protocol above.
+
+\section{Conclusion}
+Orbit shows that a voice-driven desktop agent can be built to be open,
+bilingual and flexible about which model it uses. Whether delegating outcomes
+serves users better than operating applications remains to be measured.
+
+\section*{Declarations}
+\textbf{Use of AI.} Claude (Anthropic), operated through Orbit, was used to draft
+and expand text, prepare the diagram and tables, and find and check references.
+The author is responsible for the content of this paper.
+
+\textbf{Code and data availability.} The source code (MIT license) and the raw
+latency benchmark files are in the project repository,
+\url{https://github.com/prashant977/orbit}.
+
+\bibliographystyle{plain}
+\bibliography{refs,refs_more}
+\end{document}

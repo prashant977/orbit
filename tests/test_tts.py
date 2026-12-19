@@ -69,3 +69,16 @@ def test_a_failure_is_reported(voice):
     voice.make = fail
     with pytest.raises(RuntimeError, match="no"):
         voice.say("One.", "", threading.Event())
+
+
+def test_synthesis_uses_a_natural_speaking_rate():
+    v = tts.NaturalVoice.__new__(tts.NaturalVoice)
+    calls = []
+
+    class Kokoro:
+        def create(self, sentence, **options):
+            calls.append((sentence, options))
+
+    v._kokoro = Kokoro()
+    v.make("Hello there.", "")
+    assert calls == [("Hello there.", {"voice": "af_heart", "lang": "en-us", "speed": 0.98})]

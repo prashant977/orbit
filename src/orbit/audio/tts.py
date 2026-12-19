@@ -80,7 +80,7 @@ class NaturalVoice:
         lang = "en-gb" if name.startswith("b") else "en-us"
         if _HINDI.search(sentence):
             lang, name = "hi", name if name.startswith("h") else ("hm_omega" if name[1] == "m" else "hf_alpha")
-        return self._kokoro.create(sentence, voice=name, lang=lang, speed=1.08)
+        return self._kokoro.create(sentence, voice=name, lang=lang, speed=0.98)
 
     def say(self, text: str, voice: str, stop: threading.Event, echo=None) -> None:
         """Reads `text` through the speakers; returns when done or `stop` is set.

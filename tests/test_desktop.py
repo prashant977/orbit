@@ -326,9 +326,12 @@ def test_handsfree_acts_only_on_what_it_should(monkeypatch, wake, heard, request
     e._transcribe, e.request = transcribe, request
 
     async def go():
-        await e._handsfree()
-        if e.job:
-            await e.job
+        try:
+            await e._handsfree()
+            if e.job:
+                await e.job
+        finally:
+            await e.mic.close()
 
     asyncio.run(go())
     assert ran == requests
@@ -448,9 +451,12 @@ def listener(monkeypatch, heard, **state):
     e._transcribe, e.request = transcribe, request
 
     async def go():
-        await e._handsfree()
-        if e.job:
-            await e.job
+        try:
+            await e._handsfree()
+            if e.job:
+                await e.job
+        finally:
+            await e.mic.close()
 
     asyncio.run(go())
     return e, events, ran
@@ -486,6 +492,7 @@ def test_a_longer_sentence_is_a_request(said):
 
 class Echo:
     duck = found = False
+    has_output = False
 
     def listen(self): ...
     def learn(self): ...
@@ -680,8 +687,8 @@ def test_hindi_questions_are_answered_in_hindi():
     assert desktop.strip_wake("ऑर्बिड, नोटपैड खोलो") == ("नोटपैड खोलो", True)
 
 
-@pytest.mark.parametrize("silent", [True, False])
-def test_whoever_goes_on_talking_when_orbit_is_silent_is_the_user(monkeypatch, silent):
+@pytest.mark.parametrize(("only_me", "cut"), [(False, True), (True, False)])
+def test_user_speech_interrupts_during_playback_but_orbits_echo_does_not(monkeypatch, only_me, cut):
     from orbit import audio
 
     e, events = engine()
@@ -689,11 +696,10 @@ def test_whoever_goes_on_talking_when_orbit_is_silent_is_the_user(monkeypatch, s
     e._reading, ran = "It is sunny.", []
 
     class Room(Echo):
-        def silent(self):
-            return silent
+        has_output = True
 
-        def someone_else(self, samples):
-            return False
+        def only_me(self, samples):
+            return only_me
 
     e._echo = Room()
 
@@ -730,9 +736,86 @@ def test_whoever_goes_on_talking_when_orbit_is_silent_is_the_user(monkeypatch, s
             await e.job
 
     asyncio.run(go())
-    assert e._hush.is_set() is silent and e._echo.duck is False
-    assert ran == (["tell me about tomorrow"] if silent else [])
-    assert (("wake", {"follow": True}) in events) is silent
+    assert e._hush.is_set() is cut and e._echo.duck is False
+    assert ran == (["tell me about tomorrow"] if cut else [])
+    assert (("wake", {"follow": True}) in events) is cut
+
+
+def test_voice_profile_can_identify_a_speaker_from_its_minimum_sample(monkeypatch):
+    e, _ = engine()
+    e.profile, e.voices = object(), object()
+
+    async def user(_self, _pcm, _rate):
+        return "user"
+
+    monkeypatch.setattr(Engine, "_who", user)
+
+    async def check():
+        return await e._is_user(bytes(12480), 16000), await e._is_user(bytes(12800), 16000)
+
+    assert asyncio.run(check()) == (False, True)
+
+
+def test_interrupt_monitor_stops_speech_without_transcribing(monkeypatch):
+    from orbit import audio
+
+    e, events = engine()
+    e._speaking = True
+
+    class ActiveEcho(Echo):
+        has_output = True
+
+    class Vad:
+        voiced = True
+        noise_db = -60.0
+
+        def __init__(self, rate): ...
+
+        def feed(self, pcm, emit_speech, masked=False):
+            return [SimpleNamespace(kind="start")]
+
+        def utterance(self):
+            return b"\0\0" * 8000
+
+    async def mic():
+        yield b"\0\0" * 480, 16000
+
+    monkeypatch.setattr(audio, "mic_chunks", mic)
+    monkeypatch.setattr(Engine, "_ears", lambda self, rate: Vad(rate))
+    e._echo = ActiveEcho()
+
+    asyncio.run(e._barge_monitor())
+
+    assert e._hush.is_set()
+    assert ("wake", {"follow": True}) in events
+
+
+def test_sapi_voice_starts_and_stops_local_loopback(monkeypatch):
+    from orbit.audio import echo
+
+    e, events = engine()
+    captured = []
+
+    def capture(stop, _echo, ready):
+        captured.append(stop)
+        ready.set()
+        stop.wait()
+
+    async def monitor(self):
+        return None
+
+    monkeypatch.setattr(echo, "capture_system_output", capture)
+    monkeypatch.setattr(Engine, "_barge_monitor", monitor)
+
+    async def run():
+        await e.handle({"cmd": "speaking", "on": True, "source": "sapi", "text": "Hello."})
+        await asyncio.sleep(0)
+        assert e._system_output_stop is not None
+        await e.handle({"cmd": "speaking", "on": False})
+
+    asyncio.run(run())
+    assert captured and captured[0].is_set()
+    assert e._system_output_stop is None
 
 
 def test_an_unfinished_sentence_gets_more_time():

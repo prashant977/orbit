@@ -103,7 +103,7 @@ foreach ($Dll in "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntim
 }
 & $Python -I -B -m compileall -f -q -j 0 --invalidation-mode unchecked-hash -s $PyDir -p "brain\python" (Join-Path $PyDir "Lib")
 Assert-Ok "compiling the engine"
-$Check = "import orbit.desktop, orbit.claude_code, orbit.codex_agent, orbit.key_agent, orbit.audio.tts, sounddevice, onnx_asr, kokoro_onnx, onnxruntime"
+$Check = "import orbit.desktop, orbit.claude_code, orbit.codex_agent, orbit.key_agent, orbit.audio.tts, sounddevice, soundcard, onnx_asr, kokoro_onnx, onnxruntime"
 & $Python -I -B -c $Check
 Assert-Ok "the engine's import check"
 

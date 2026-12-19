@@ -467,21 +467,22 @@ internal sealed class PanelForm : Form
             _engine.Send(new { cmd = "finish" });
     }
 
-    /// <summary>Reads a reply aloud. With the natural voice the user can talk over it; with a Windows voice
-    /// the engine does not listen meanwhile, or it would hear itself.</summary>
+    /// <summary>Reads a reply aloud. The engine removes speaker echo so speech can interrupt either voice.</summary>
     private void TalkBack(string text)
     {
         if (_settings.Speak == Settings.Never)
             return;
         var natural = _natural.Length > 0 && !_speech.Names.Contains(_settings.VoiceName);
-        if (!natural && !_speech.Speak(text))
+        if (!natural && !_speech.CanSpeak(text))
             return;
         _sapi = !natural;
         _speaking = true;
         _saying = text;
-        _engine.Send(new { cmd = "speaking", on = true });
+        _engine.Send(new { cmd = "speaking", on = true, source = _sapi ? "sapi" : "natural", text });
         if (natural)
             _engine.Send(new { cmd = "speak", id = ++_sayingId, text, voice = _settings.VoiceName });
+        else if (!_speech.Speak(text))
+            StopTalking();
     }
 
     /// <summary>The natural voice finished, or could not talk: then Windows' voice does.</summary>
@@ -489,8 +490,13 @@ internal sealed class PanelForm : Form
     {
         if (!_speaking || _sapi || id != _sayingId)
             return;
-        if (!ok && _speech.Speak(_saying))
+        if (!ok && _speech.CanSpeak(_saying))
+        {
             _sapi = true;
+            _engine.Send(new { cmd = "speaking", on = true, source = "sapi", text = _saying });
+            if (!_speech.Speak(_saying))
+                StopTalking();
+        }
         else
             StopTalking();
     }

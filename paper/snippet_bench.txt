@@ -1,0 +1,26 @@
+\subsection{Pipeline latency under simulation}
+The repository also times Orbit's request pipeline with stand-ins for speech
+recognition (300\,ms), the model (1200\,ms to first token), the safety decision
+(400\,ms) and the application, with $\pm$15\% jitter and 30 runs per scenario on
+an Apple M1 Pro (Table~\ref{tab:latency}). These runs measure the software's
+timing around injected delays. They do not measure real models, recognition
+accuracy, Windows behaviour or task success on real applications.
+
+\begin{table}[ht]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Scenario & First action or answer, p50 (ms) & p95 (ms) & Simulated success \\
+\midrule
+Scroll (no model) & 878 & 911 & 30/30 \\
+Type and press a button & 2058 & 2254 & 30/30 \\
+Open the find bar (via model) & 2088 & 2230 & 30/30 \\
+Answer from the screen & 2120 & 2217 & 30/30 \\
+Pixel click with safety check & 2454 & 2638 & 30/30 \\
+\bottomrule
+\end{tabular}
+\caption{Time from the end of speech in simulation (16 December 2026).}
+\label{tab:latency}
+\end{table}
+

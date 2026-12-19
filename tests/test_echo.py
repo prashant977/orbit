@@ -1,13 +1,16 @@
 """Listening while talking: Orbit's own voice goes, the user's stays."""
 
+import threading
 import time
+import sys
+from types import SimpleNamespace
 
 import pytest
 
 np = pytest.importorskip("numpy")
 
 from orbit.audio import EnergyVAD  # noqa: E402
-from orbit.audio.echo import RATE, Echo, to_16k  # noqa: E402
+from orbit.audio.echo import RATE, Echo, capture_system_output, to_16k  # noqa: E402
 
 BLOCK = 480
 
@@ -70,3 +73,42 @@ def test_to_16k_keeps_the_sound():
     out = to_16k(np.sin(2 * np.pi * 440 * t))
     assert len(out) == 16000
     assert np.allclose(out[1000:15000], np.sin(2 * np.pi * 440 * np.arange(16000) / 16000)[1000:15000], atol=0.01)
+
+
+def test_system_output_loopback_feeds_mono_reference(monkeypatch):
+    stop, ready, played = threading.Event(), threading.Event(), []
+
+    class Recorder:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def record(self, numframes):
+            assert numframes == RATE // 40
+            stop.set()
+            return np.array([[0.2, 0.4], [0.6, 0.8]], dtype="f4")
+
+    class Loopback:
+        isloopback = True
+
+        def recorder(self, *, samplerate, blocksize):
+            assert samplerate == RATE and blocksize == RATE // 40
+            return Recorder()
+
+    fake = SimpleNamespace(
+        default_speaker=lambda: SimpleNamespace(name="Speakers"),
+        get_microphone=lambda name, include_loopback: Loopback(),
+    )
+    monkeypatch.setitem(sys.modules, "soundcard", fake)
+
+    class Reference:
+        def played(self, block):
+            played.append(block.copy())
+
+    capture_system_output(stop, Reference(), ready)
+
+    assert ready.is_set()
+    assert len(played) == 1
+    assert np.allclose(played[0], [0.3, 0.7])

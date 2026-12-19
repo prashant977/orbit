@@ -75,8 +75,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Live microphone input. Not needed for --voice-file.
-voice = ["sounddevice==0.5.6"]
+# Live microphone input. Not needed for --voice-file. Windows also captures
+# the speaker output so its built-in voice can be removed from the microphone.
+voice = ["sounddevice==0.5.6", "soundcard==0.4.6; sys_platform == 'win32'"]
 # On-device speech-to-text (audio/local_speech.py), about 121 MB. Not in the
 # default dependencies: Orbit.dmg's brain ships with these pins (hashed in
 # scripts/brain-lock.txt) and install.sh adds them on Python 3.12 or 3.13.

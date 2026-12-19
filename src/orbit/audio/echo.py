@@ -1,9 +1,10 @@
 """Takes Orbit's own voice back out of the microphone, so it can listen while it talks.
 
-What was played is known exactly. The room between speaker and microphone is a
-short filter: it is learned from the last few seconds by least squares, and
-what it predicts is subtracted. Windows' own echo removal did nothing on the
-laptop this was made on."""
+The output is known exactly for Kokoro and captured through Windows loopback
+for SAPI. The room between speaker and microphone is a short filter: it is
+learned from the last few seconds by least squares, and what it predicts is
+subtracted. Windows' own echo removal did nothing on the laptop this was made
+on."""
 
 from __future__ import annotations
 
@@ -106,6 +107,11 @@ class Echo:
     def found(self) -> bool:
         return self._shift is not None
 
+    @property
+    def has_output(self) -> bool:
+        with self._lock:
+            return bool(self._ref_loud)
+
     def learn(self) -> None:
         """Find the echo in the last seconds and fit the room to it. Call it
         twice a second, and not while the user talks: that would be fitted too."""
@@ -205,6 +211,24 @@ class Echo:
         if fit is not None and fit[1] > OTHERS and (shift := self._find(mic, first)) is not None:
             fit = self._fit(mic, first, shift)  # the playback slipped
         return fit is None or fit[1] > OTHERS
+
+
+def capture_system_output(stop: threading.Event, echo: Echo, ready: threading.Event) -> None:
+    """Feed the Windows speaker loopback to Echo while SAPI reads a reply."""
+    import soundcard as sc
+
+    speaker = sc.default_speaker()
+    loopback = sc.get_microphone(speaker.name, include_loopback=True)
+    if not loopback.isloopback:
+        raise RuntimeError(f"no speaker loopback is available for {speaker.name}")
+    step = RATE // 40
+    with loopback.recorder(samplerate=RATE, blocksize=step) as recorder:
+        ready.set()
+        while not stop.is_set():
+            samples = recorder.record(numframes=step)
+            if samples.size:
+                block = samples if samples.ndim == 1 else samples.mean(axis=1, dtype="f4")
+                echo.played(block)
 
 
 def _pattern(x: np.ndarray) -> np.ndarray:

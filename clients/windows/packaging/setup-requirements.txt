@@ -45,6 +45,7 @@ pywin32==312
 referencing==0.37.0
 rpds-py==2026.9.1
 sounddevice==0.5.6
+soundcard==0.4.6
 sse-starlette==3.8.0
 starlette==1.10.0
 typing-inspection==0.4.5

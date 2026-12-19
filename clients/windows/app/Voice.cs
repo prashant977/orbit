@@ -34,6 +34,12 @@ internal sealed class Voice
 
     public string[] Names => [.. _voices.Select(v => v.Name)];
 
+    public bool CanSpeak(string text)
+    {
+        var devanagari = text.Any(c => c is >= 'ऀ' and <= 'ॿ');
+        return _sapi is not null && (!devanagari || _hindi is not null);
+    }
+
     /// <summary>The voice for replies; an unknown or empty name keeps the current one.</summary>
     public void Use(string name)
     {
@@ -60,15 +66,17 @@ internal sealed class Voice
     /// <summary>Starts reading `text`. False when no voice here can say it.</summary>
     public bool Speak(string text)
     {
-        // An English voice skips Devanagari letters in silence.
+        var sapi = _sapi;
+        var hindi = _hindi;
         var devanagari = text.Any(c => c is >= 'ऀ' and <= 'ॿ');
-        if (_sapi is null || (devanagari && _hindi is null))
+        if (sapi is null || (devanagari && hindi is null))
             return false;
         try
         {
             if (_usual is not null)
-                _sapi.Voice = devanagari ? _hindi : _usual;
-            _sapi.Speak(text, Async | Purge | PlainText);
+                sapi.Voice = devanagari ? hindi : _usual;
+            sapi.Rate = -1;
+            sapi.Speak(text, Async | Purge | PlainText);
             return true;
         }
         catch (Exception)
