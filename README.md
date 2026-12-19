@@ -1,19 +1,25 @@
 <h1 align="center">Orbit</h1>
 
 <p align="center">
-  <a href="https://prashant977.github.io/orbit/#video"><img src="assets/readme/hero.png" alt="Talk to your PC. It does the work. Orbit is an open-source voice assistant for Windows, in English and Hindi. Watch the video, 52 seconds."></a>
+  <a href="https://orbit.akkss.com/#video"><img src="assets/readme/hero.png" alt="Talk to your PC. It does the work. Orbit is an open-source voice assistant for Windows, in English and Hindi. Watch the video, 52 seconds."></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/prashant977/orbit/releases/latest"><img src="assets/readme/download.png" alt="Download for Windows" height="52"></a>
   &nbsp;
-  <a href="https://prashant977.github.io/orbit/"><img src="assets/readme/website.png" alt="Visit the website" height="52"></a>
+  <a href="https://orbit.akkss.com/"><img src="assets/readme/website.png" alt="Visit the website" height="52"></a>
+</p>
+
+<p align="center">
+  <b>Ubuntu 22.04 and 24.04:</b> <a href="docs/ubuntu.md">install with one script</a> ·
+  <b>Windows:</b> <a href="docs/windows.md">step-by-step guide</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/prashant977/orbit/releases/latest"><img src="https://img.shields.io/github/v/release/prashant977/orbit?label=release&color=79d8f2" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-79d8f2" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-4f6ef7" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04-e95420" alt="Ubuntu 22.04 and 24.04">
   <img src="https://img.shields.io/badge/speech-on%20your%20PC-ff8ad6" alt="Speech is recognized on your PC">
 </p>
 
