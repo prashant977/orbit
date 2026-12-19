@@ -20,6 +20,7 @@ VENDORS: dict[str, str] = {
     "anthropic": "anthropic",
     "claude": "anthropic",
     "gemini": "gemini",
+    "gemini-cli": "gemini_cli",
     "google": "gemini",
     "gemini-live": "gemini_live",
     "gemini-computer-use": "gemini_computer_use",

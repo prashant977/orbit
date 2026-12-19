@@ -73,8 +73,11 @@ powershell -ExecutionPolicy Bypass -File clients\windows\packaging\build-setup.p
   Smart App Control on blocks it.
 - Uninstalling leaves `%APPDATA%\Orbit` and the keys in Credential Manager.
 
-The Claude sign-in is for your own PCs. Do not give the setup to other people
-with it: see "Everything else" below.
+Gemini sign-in uses the official Gemini CLI and the Google account already
+signed in there; Node.js 20 or later is required. Claude and ChatGPT use their
+respective official sign-in programs. These account sign-ins are for your own
+PCs. Do not give the setup to other people with them: see "Everything else"
+below.
 
 Updates: the app looks at this repository's releases for a tag `windows-<version>`
 with the file `OrbitSetup-<version>.exe`, takes the newest one above its own

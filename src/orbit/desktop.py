@@ -366,6 +366,11 @@ _WINGET = {"claude-code": "Anthropic.ClaudeCode", "chatgpt": "OpenAI.Codex"}
 async def _install_program(vendor: str) -> None:
     """With Windows' own installer, in a window the user can follow. Elsewhere
     with the program's own; Codex has none that needs nothing else."""
+    if vendor == "gemini-cli":
+        from . import gemini_cli
+
+        await gemini_cli.install()
+        return
     if sys.platform != "win32":
         if vendor != "claude-code":
             raise OSError("install it first: npm install -g @openai/codex")
@@ -682,9 +687,13 @@ class Engine:
     @staticmethod
     def _plan_program(vendor: str):
         """The module that signs in to a plan, or None for a service with a key."""
-        from . import claude_code, codex_agent
+        from . import claude_code, codex_agent, gemini_cli
 
-        return {claude_code.VENDOR: claude_code, codex_agent.VENDOR: codex_agent}.get(vendor)
+        return {
+            claude_code.VENDOR: claude_code,
+            codex_agent.VENDOR: codex_agent,
+            "gemini-cli": gemini_cli,
+        }.get(vendor)
 
     def _voices(self) -> list[str]:
         from .audio.tts import VOICES

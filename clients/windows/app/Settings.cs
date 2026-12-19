@@ -11,6 +11,7 @@ internal sealed class Settings
     [
         new("claude-code", "Claude (sign in with my plan)", null, ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], Plan: "Claude"),
         new("chatgpt", "ChatGPT (sign in with my plan)", null, ["default"], Plan: "ChatGPT"),
+        new("gemini-cli", "Gemini (sign in with Google, no API key)", null, ["auto", "pro", "flash", "flash-lite"], Plan: "Google"),
         new("gemini", "Google Gemini (key)", "GEMINI_API_KEY", ["gemini-3.1-flash-lite"], KeyPage: "https://aistudio.google.com/apikey"),
         new("deepseek", "DeepSeek (key)", "DEEPSEEK_API_KEY", ["deepseek-flash"], KeyPage: "https://platform.deepseek.com/api_keys"),
         new("openrouter", "OpenRouter (key)", "OPENROUTER_API_KEY", ["google/gemini-3.1-flash-lite", "anthropic/claude-haiku-5.5"], KeyPage: "https://openrouter.ai/settings/keys"),
@@ -202,6 +203,18 @@ internal sealed class SettingsForm : Form
     {
         if (vendor != Selected.Id)
             return;
+        if (vendor == "gemini-cli")
+        {
+            _plan.Text = installed
+                ? "Gemini CLI installed; sign-in is checked when you make a request."
+                : "Gemini CLI is not installed. Node.js 20 or later is required.";
+            _signIn.Text = installed ? "Sign in with Google" : "Install Gemini CLI";
+            _signIn.Enabled = true;
+            _signOut.Enabled = false;
+            _signIn.Tag = null;
+            _signOut.Visible = false;
+            return;
+        }
         _plan.Text = !installed || plan.Length == 0 ? "Not signed in"
             : plan == Selected.Plan ? "Signed in" : $"Signed in ({char.ToUpperInvariant(plan[0])}{plan[1..]})";
         _signIn.Text = plan.Length == 0 ? $"Sign in with {Selected.Plan}" : "Switch account";
@@ -213,11 +226,16 @@ internal sealed class SettingsForm : Form
     /// <summary>The sign-in is under way in the browser, or ended with `problem`.</summary>
     public void Signing(string? problem)
     {
-        _plan.Text = problem ?? "Finish in your browser…";
+        _plan.Text = problem ?? (Selected.Id == "gemini-cli" ? "Finish in Gemini CLI…" : "Finish in your browser…");
         _signIn.Enabled = _signOut.Enabled = problem is not null;
     }
 
-    private string SignsInWith => Selected.Id == "chatgpt" ? "Codex" : "Claude Code";
+    private string SignsInWith => Selected.Id switch
+    {
+        "chatgpt" => "Codex",
+        "gemini-cli" => "Gemini CLI",
+        _ => "Claude Code",
+    };
 
     private void SignOutClicked()
     {
@@ -339,9 +357,9 @@ internal sealed class SettingsForm : Form
         Row(grid, "Model", _model);
         Row(grid, "Thinking", _effort);
         Row(grid, "API key", _key);
-        Wide(grid, Note("Claude and ChatGPT sign in with your own account, in your browser, and count toward your plan's limits. "
-            + "Orbit never sees the password. Gemini and DeepSeek have no sign-in for apps: press “Get a key”, sign in there, "
-            + "copy the key and paste it above. Keys are kept in Windows Credential Manager."));
+        Wide(grid, Note("Claude and ChatGPT sign in with your own account. Gemini can sign in through the official Gemini CLI; "
+            + "select “Gemini (sign in with Google, no API key)” and press its button. Gemini API, DeepSeek and OpenRouter use API keys: "
+            + "get one from that service, paste it above, and Orbit keeps it in Windows Credential Manager."));
         Wide(grid, Note("Each request sends your words and screenshots of your screen to this service."));
         grid = Tab("Voice");
         Row(grid, "I speak", _language);

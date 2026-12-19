@@ -157,6 +157,7 @@ Run `orbit serve` with the app connected and the MCP server drives the app throu
 | `openai-realtime:<model>` | OpenAI Realtime over WebSocket |
 | `anthropic:<model>` | Anthropic Messages API, streamed |
 | `gemini:<model>` | Google Gemini, streamed |
+| `gemini-cli:<model>` | Gemini CLI using Google-account sign-in, no API key; `auto`, `pro`, `flash` or `flash-lite` |
 | `gemini-live:<model>` | Gemini Live API (audio and frames in) |
 | `gemini-computer-use:<model>` | Gemini Computer Use, actions converted to commands |
 | `openrouter:<model id>` | any model on OpenRouter, e.g. `openrouter:anthropic/claude-haiku-5.5` |

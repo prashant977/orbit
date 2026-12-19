@@ -8,8 +8,8 @@
      Orbit's engine and the packages listed in setup-requirements.txt.
   3. The list of what the setup downloads while it installs, which keeps the
      file small: the speech model for the chosen language, the natural voice and
-     the sign-in program of the chosen AI (Claude Code's licence does not allow
-     packing it anyway). Every file is pinned by its SHA-256.
+     bundled sign-in programs (Gemini CLI is installed on demand by Orbit).
+     Every file is pinned by its SHA-256.
   4. Inno Setup (pinned) packs it all into out\.
 
   Nothing is signed or published.

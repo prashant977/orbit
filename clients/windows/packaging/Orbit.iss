@@ -1,7 +1,8 @@
 ; The Windows installer, built by build-setup.ps1. Windows asks for administrator
 ; rights when it starts. Everything goes to Program Files. The app and its engine
-; are in the file; the speech model, voice and sign-in program that are chosen in
-; the setup are downloaded while it runs (out\downloads.iss has the pinned list).
+; are in the file; the speech model, voice and bundled sign-in programs chosen
+; in the setup are downloaded while it runs (out\downloads.iss has the pinned list).
+; Gemini CLI is installed on demand by Orbit, using Node.js already on the PC.
 
 #ifdef Trial
   #define Shown "Orbit setup trial"
@@ -314,7 +315,8 @@ function Ai: String;
 begin
   case Chosen(Ais) of
     1: Result := 'chatgpt';
-    2: Result := 'gemini';
+    2: Result := 'gemini-cli';
+    3: Result := 'gemini';
   else
     Result := 'claude-code';
   end;
@@ -413,13 +415,15 @@ begin
 
   Use := 'claude';
   if Pos('"ai": "chatgpt"', Old) > 0 then Use := 'chatgpt';
+  if Pos('"ai": "gemini-cli"', Old) > 0 then Use := 'gemini-cli';
   if Pos('"ai": "gemini"', Old) > 0 then Use := 'key';
   Use := ExpandConstant('{param:ai|' + Use + '}');
   AiPage := CreateCustomPage(VoicePage.ID, 'Which AI should it use?', 'Orbit helps you connect it after the installation. You can change it later.');
-  SetArrayLength(Ais, 3);
+  SetArrayLength(Ais, 4);
   Ais[0] := AddChoice(AiPage, 'Claude', 'Sign in with your own Claude plan. Downloads Claude Code from Anthropic, about 300 MB.', 0, Use = 'claude');
   Ais[1] := AddChoice(AiPage, 'ChatGPT', 'Sign in with your own ChatGPT account. Downloads Codex by OpenAI, 170 MB.', ScaleY(54), Use = 'chatgpt');
-  Ais[2] := AddChoice(AiPage, 'Gemini, DeepSeek, OpenRouter, Ollama or another', 'With a key from that service, which you paste into Orbit. Nothing to download.', ScaleY(108), Use = 'key');
+  Ais[2] := AddChoice(AiPage, 'Gemini with Google sign-in', 'Uses the official Gemini CLI and your Google account, no API key. Node.js 20 or later is needed.', ScaleY(108), Use = 'gemini-cli');
+  Ais[3] := AddChoice(AiPage, 'Gemini API, DeepSeek, OpenRouter, Ollama or another', 'With a key from that service, which you paste into Orbit. Nothing to download.', ScaleY(162), Use = 'key');
   AiSize := AddText(AiPage.Surface, '', AiPage.SurfaceHeight - ScaleY(20), 0);
   Sizes(nil);
 

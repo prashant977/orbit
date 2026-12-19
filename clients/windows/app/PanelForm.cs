@@ -390,7 +390,9 @@ internal sealed class PanelForm : Form
     {
         _signIn.Enabled = false;
         _form?.Signing(null);
-        _text.Text = "Finish signing in in your browser. Orbit carries on by itself.";
+        _text.Text = vendor == "gemini-cli"
+            ? "Finish signing in in Gemini CLI. Orbit carries on by itself."
+            : "Finish signing in in your browser. Orbit carries on by itself.";
         _engine.Send(new { cmd = "sign_in", vendor });
     }
 
