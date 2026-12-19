@@ -1,18 +1,21 @@
 <h1 align="center">Orbit</h1>
 
 <p align="center">
-  <a href="https://orbit.akkss.com/#video"><img src="assets/readme/hero.png" alt="Talk to your PC. It does the work. Orbit is an open-source voice assistant for Windows, in English and Hindi. Watch the video, 52 seconds."></a>
+  <a href="https://orbit.akkss.com/#video"><img src="assets/readme/hero.png" alt="Talk to your PC. It does the work. Orbit is an open-source voice assistant for Windows and Ubuntu, in English and Hindi. Watch the video, 52 seconds."></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/prashant977/orbit/releases/latest"><img src="assets/readme/download.png" alt="Download for Windows" height="52"></a>
   &nbsp;
+  <a href="docs/ubuntu.md"><img src="assets/readme/ubuntu.png" alt="Install on Ubuntu" height="52"></a>
+</p>
+
+<p align="center">
   <a href="https://orbit.akkss.com/"><img src="assets/readme/website.png" alt="Visit the website" height="52"></a>
 </p>
 
 <p align="center">
-  <b>Ubuntu 22.04 and 24.04:</b> <a href="docs/ubuntu.md">install with one script</a> ·
-  <b>Windows:</b> <a href="docs/windows.md">step-by-step guide</a>
+  Step by step: <a href="docs/windows.md">Windows guide</a> · <a href="docs/ubuntu.md">Ubuntu guide</a>
 </p>
 
 <p align="center">
