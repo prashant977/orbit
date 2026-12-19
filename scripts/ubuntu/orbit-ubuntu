@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Orbit on Ubuntu: start, ask, talk, stop. Installed into <dir>/bin by
+# scripts/ubuntu/install.sh, which also writes <dir>/orbit.env.
+#
+#   orbit-ubuntu start                        Ollama and the brain, in the background
+#   orbit-ubuntu ask [--mode M] "request"     one typed request
+#   orbit-ubuntu talk [--mode M]              speak: Enter to start, Enter to stop
+#   orbit-ubuntu hear sample.wav              only show what Orbit understood
+#   orbit-ubuntu status | stop | logs
+#   orbit-ubuntu pull MODEL                   download another Ollama model
+#   orbit-ubuntu selftest                     one request on a virtual screen
+#
+# Modes: dry-run (default: prints what it would do, touches nothing),
+# guide (explains and points, never acts) and background (acts on buttons and
+# text fields through accessibility, never moves your mouse).
+set -euo pipefail
+
+HOME_DIR=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+ENV_FILE="$HOME_DIR/orbit.env"
+[ -f "$ENV_FILE" ] || { echo "no $ENV_FILE: run scripts/ubuntu/install.sh --dir $HOME_DIR first" >&2; exit 2; }
+# shellcheck disable=SC1090
+. "$ENV_FILE"
+export ORBIT_MODELS_DIR ORBIT_DATA_DIR
+REPO="$HOME_DIR/orbit"
+PY="$REPO/.venv/bin/python"
+CLIENT="$HOME_DIR/bin/orbit-linux"
+RUN="$HOME_DIR/run"
+LOGS="$HOME_DIR/logs"
+mkdir -p "$RUN" "$LOGS"
+OLLAMA_URL="http://127.0.0.1:${ORBIT_OLLAMA_PORT:-11434}"
+export ORBIT_OLLAMA_BASE_URL="$OLLAMA_URL/v1"
+BRAIN_PORT=${ORBIT_BRAIN_PORT:-8765}
+SECONDS_LIMIT=${ORBIT_SECONDS:-300}
+
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+wait_port() { # port seconds what
+  for _ in $(seq $(( $2 * 4 ))); do port_open "$1" && return 0; sleep 0.25; done
+  echo "$3 did not start; see $LOGS" >&2; return 1
+}
+
+start_ollama() {
+  [ -n "${ORBIT_OLLAMA_BIN:-}" ] || return 0
+  curl -fs "$OLLAMA_URL/api/version" >/dev/null 2>&1 && return 0
+  OLLAMA_HOST="127.0.0.1:${ORBIT_OLLAMA_PORT:-11434}" OLLAMA_MODELS="$HOME_DIR/ollama/models" \
+    nohup "$ORBIT_OLLAMA_BIN" serve >>"$LOGS/ollama.log" 2>&1 &
+  echo $! >"$RUN/ollama.pid"
+  wait_port "${ORBIT_OLLAMA_PORT:-11434}" 30 Ollama
+  echo "Ollama on $OLLAMA_URL, models in $HOME_DIR/ollama/models"
+}
+
+start_brain() { # port
+  local port=${1:-$BRAIN_PORT} pid="$RUN/brain-${1:-$BRAIN_PORT}.pid"
+  if alive "$pid" && port_open "$port"; then return 0; fi
+  port_open "$port" && { echo "port $port is taken by another program (set ORBIT_BRAIN_PORT in $ENV_FILE)" >&2; return 1; }
+  local args=(serve --host 127.0.0.1 --port "$port")
+  [ -n "${ORBIT_PROVIDER:-}" ] && args+=(--provider "$ORBIT_PROVIDER")
+  nohup "$PY" -m orbit.cli "${args[@]}" >>"$LOGS/brain.log" 2>&1 &
+  echo $! >"$pid"
+  wait_port "$port" 60 "The brain"
+}
+
+brain_url() { echo "ws://127.0.0.1:${1:-$BRAIN_PORT}/v1/session"; }
+
+mode_and_rest() { # sets MODE and REST from the arguments
+  MODE=dry-run; REST=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --mode) MODE=${2:?--mode needs dry-run, guide or background}; shift 2 ;;
+      *) REST+=("$1"); shift ;;
+    esac
+  done
+}
+
+gtk_python() {
+  for c in /usr/bin/python3 /usr/bin/python3.12 /usr/bin/python3.10; do
+    [ -x "$c" ] && "$c" -c 'import gi' 2>/dev/null && { echo "$c"; return 0; }
+  done
+  echo /usr/bin/python3
+}
+
+selftest() {
+  # One real request through Ollama, on a throwaway virtual screen, in dry
+  # run: nothing on your own screen is captured or touched.
+  start_ollama
+  local port=8799 scratch display xpid status model=${ORBIT_PROVIDER#ollama:}
+  if [ "${ORBIT_PROVIDER:-}" = "ollama:$model" ] &&
+    ! OLLAMA_HOST="127.0.0.1:${ORBIT_OLLAMA_PORT:-11434}" "$ORBIT_OLLAMA_BIN" show "$model" >/dev/null 2>&1; then
+    echo "selftest: the model $model is not downloaded yet; run: orbit-ubuntu pull $model" >&2
+    return 1
+  fi
+  scratch=$(mktemp -d "$HOME_DIR/run/selftest.XXXXXX")
+  Xvfb -displayfd 3 -screen 0 1280x800x24 -nolisten tcp 3>"$scratch/display" >"$scratch/xvfb.log" 2>&1 &
+  xpid=$!
+  for _ in $(seq 100); do [ -s "$scratch/display" ] && break; sleep 0.05; done
+  display=":$(cat "$scratch/display")"
+  DISPLAY=$display nohup "$(gtk_python)" "$REPO/clients/linux/fixtures/gtk_fixture.py" "$scratch/fixture.json" \
+    --name orbit-fixture --color '#2050c0' --at 100 100 >"$scratch/fixture.log" 2>&1 &
+  local fpid=$!
+  start_brain "$port"
+  echo "Asking ${ORBIT_PROVIDER:-the default AI} one question (a local model can take a minute or two)..."
+  set +e
+  DISPLAY=$display WAYLAND_DISPLAY='' "$CLIENT" --brain "$(brain_url "$port")" --mode dry-run --seconds "$SECONDS_LIMIT" \
+    --text "What is on the screen? Answer in one sentence." 2>&1 | tee "$scratch/client.log"
+  status=${PIPESTATUS[0]}
+  set -e
+  kill "$(cat "$RUN/brain-$port.pid")" "$fpid" "$xpid" 2>/dev/null || true
+  rm -f "$RUN/brain-$port.pid"
+  if [ "$status" -eq 0 ]; then
+    rm -rf "$scratch"; echo "selftest: PASS"
+  else
+    echo "selftest: FAIL (logs in $scratch and $LOGS/brain.log)" >&2
+  fi
+  return "$status"
+}
+
+cmd=${1:-help}; shift || true
+case "$cmd" in
+  start-ollama) start_ollama ;;
+  start) start_ollama; start_brain; echo "Orbit's brain on $(brain_url)"; echo "Now: orbit-ubuntu ask \"...\" or orbit-ubuntu talk" ;;
+  ask)
+    mode_and_rest "$@"
+    [ ${#REST[@]} -gt 0 ] || { echo 'say what to do: orbit-ubuntu ask "open the text editor"' >&2; exit 2; }
+    start_ollama; start_brain
+    exec "$CLIENT" --brain "$(brain_url)" --mode "$MODE" --seconds "$SECONDS_LIMIT" --text "${REST[*]}" ;;
+  talk)
+    mode_and_rest "$@"
+    start_ollama; start_brain
+    exec "$PY" -m orbit.linux_voice --stt "${ORBIT_STT:-hindi-english:v1}" --client "$CLIENT" \
+      --brain "$(brain_url)" --mode "$MODE" --seconds "$SECONDS_LIMIT" "${REST[@]}" ;;
+  hear)
+    [ $# -ge 1 ] || { echo "orbit-ubuntu hear sample.wav" >&2; exit 2; }
+    args=(); for f in "$@"; do args+=(--wav "$f"); done
+    exec "$PY" -m orbit.linux_voice --stt "${ORBIT_STT:-hindi-english:v1}" --transcribe-only "${args[@]}" ;;
+  pull)
+    start_ollama
+    OLLAMA_HOST="127.0.0.1:${ORBIT_OLLAMA_PORT:-11434}" "$ORBIT_OLLAMA_BIN" pull "${1:-$ORBIT_OLLAMA_MODEL}" ;;
+  setup-speech)
+    "$REPO/.venv/bin/orbit" speech-model install "${1:-hindi-english:v1}"
+    "$PY" -m orbit.audio.tts ;;
+  selftest) selftest ;;
+  status)
+    for f in "$RUN"/*.pid; do
+      [ -e "$f" ] || continue
+      if alive "$f"; then echo "$(basename "$f" .pid): running (pid $(cat "$f"))"; else echo "$(basename "$f" .pid): stopped"; fi
+    done
+    curl -fs "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && echo "Ollama answers on $OLLAMA_URL" || echo "Ollama is not answering" ;;
+  stop)
+    for f in "$RUN"/*.pid; do [ -e "$f" ] && { kill "$(cat "$f")" 2>/dev/null || true; rm -f "$f"; }; done
+    echo stopped ;;
+  logs) tail -n 50 "$LOGS"/*.log ;;
+  gtk-python) gtk_python ;;
+  help|-h|--help) sed -n '2,16p' "$0" ;;
+  *) echo "unknown command $cmd" >&2; sed -n '2,16p' "$0"; exit 2 ;;
+esac

@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 
@@ -252,3 +253,15 @@ def test_two_models_listen_and_the_surer_one_counts(monkeypatch):
     heard["parakeet:v3"], heard["indicconformer:hi"] = ("Go back.", -0.2), ("गो बैक", -0.36)
     assert local_speech._run(local_speech.BILINGUAL, b"\0\0") == "Go back."
     assert local_speech._hindi_bias("गो बैक") < local_speech._hindi_bias("वापस जाओ")
+
+
+def test_only_old_parts_of_killed_downloads_are_removed(files):
+    folder = local_speech.model_dir(SPEC)
+    folder.mkdir(parents=True)
+    old, fresh = folder / "x.part", folder / "y.part"
+    old.write_bytes(b"old")
+    fresh.write_bytes(b"in progress")
+    gone = time.time() - local_speech.STALE_PART_SECONDS - 60
+    os.utime(old, (gone, gone))
+    local_speech.install(SPEC, http=web(files))
+    assert not old.exists() and fresh.exists()

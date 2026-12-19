@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install Orbit on Ubuntu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Install Orbit, the open-source voice and screen assistant, on Ubuntu 22.04 or 24.04 with a local Ollama model, all in one folder on any disk.">
+<link rel="canonical" href="https://prashant977.github.io/orbit/ubuntu.html">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b1425;--deep:#070d19;--field:#16213d;--ink:#f1f6ff;--soft:#b9c6da;--line:#2b3a5c;--pink:#ff8ad6;--cyan:#79d8f2;--amber:#ffb04a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Figtree,"Segoe UI",system-ui,sans-serif}
+a{color:var(--cyan);text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:3px;border-radius:6px}
+nav{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap;padding:18px max(5vw,20px);border-bottom:1px solid var(--line)}
+nav a{color:var(--ink);text-decoration:none;padding:10px 0}
+nav a:hover,nav a[aria-current]{color:var(--cyan)}
+.name{display:flex;align-items:center;gap:10px;font-weight:600;font-size:21px;margin-right:auto}
+main{max-width:880px;margin:auto;padding:clamp(36px,6vw,72px) max(5vw,20px) 80px}
+h1,h2,h3{font-weight:600;line-height:1.15;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(36px,5vw,54px);margin:0 0 18px}
+h2{font-size:clamp(24px,3vw,32px);margin:56px 0 14px;padding-top:24px;border-top:1px solid var(--line)}
+h3{font-size:20px;margin:32px 0 10px}
+p,li{color:var(--soft)}
+strong{color:var(--ink);font-weight:600}
+.wide{overflow-x:auto;margin:20px 0}
+table{border-collapse:collapse;width:100%;font-size:15.5px;line-height:1.5}
+th,td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+td:first-child{color:var(--ink);font-weight:500;width:32%}
+pre{background:#03070f;border-radius:16px;padding:20px 22px;overflow-x:auto;font:14.5px/1.7 "Cascadia Code",Consolas,monospace}
+code{font-family:"Cascadia Code",Consolas,monospace;font-size:.92em;background:var(--field);padding:2px 6px;border-radius:6px;color:var(--ink)}
+pre code{background:none;padding:0}
+.tabs{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 10px}
+.tabs a{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:22px;box-shadow:inset 0 0 0 1.5px #5a6d96;color:var(--ink);text-decoration:none}
+.tabs a[aria-current]{background:var(--ink);color:#0b1425;box-shadow:none}
+footer{display:flex;flex-wrap:wrap;gap:10px 28px;padding:30px max(5vw,20px);background:var(--deep);color:var(--soft);font-size:15px}
+footer span{margin-right:auto}
+</style>
+</head>
+<body>
+<!-- Made from docs/ubuntu.md: edit that file, then regenerate this page. -->
+<nav>
+  <a class="name" href="./"><img src="favicon.png" alt="" width="34" height="34">Orbit</a>
+  <a href="windows.html">Windows guide</a>
+  <a href="ubuntu.html" aria-current="page">Ubuntu guide</a>
+  <a href="https://github.com/prashant977/orbit">GitHub</a>
+</nav>
+<main>
+<h1>Orbit on Ubuntu</h1>
+<div class="tabs"><a href="windows.html">Windows</a><a href="ubuntu.html" aria-current="page">Ubuntu</a></div>
+
+<p>One script installs everything into a single folder you choose, so a second
+disk can hold it all: the code, Python, Rust, Ollama, its AI model, the speech
+models and every cache. Nothing goes on your system disk except the Ubuntu
+packages that <code>apt</code> installs.</p>
+<h2>What works on Ubuntu</h2>
+<div class="wide"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Ubuntu</strong></td>
+<td>22.04 or 24.04, 64-bit (x86_64). Best in an X11 session ("Ubuntu on Xorg" on the login screen). Wayland works through its screen-sharing portal, which has had less testing.</td>
+</tr>
+<tr>
+<td><strong>Typed requests</strong></td>
+<td><code>orbit-ubuntu ask "..."</code></td>
+</tr>
+<tr>
+<td><strong>Spoken requests</strong></td>
+<td><code>orbit-ubuntu talk</code>: press Enter, speak in Hindi or English, press Enter again. The speech is turned into text on your PC.</td>
+</tr>
+<tr>
+<td><strong>AI</strong></td>
+<td>A local model with Ollama (default <code>qwen3-vl:8b</code>), so requests and screenshots stay on your PC. A key for Gemini, OpenRouter and others works too.</td>
+</tr>
+<tr>
+<td><strong>What it may do</strong></td>
+<td><strong>dry-run</strong> (default): plans every step and prints it, touches nothing. <strong>guide</strong>: explains and points, never acts. <strong>background</strong>: presses buttons and fills text fields through accessibility, without moving your mouse.</td>
+</tr>
+<tr>
+<td><strong>Not yet on Ubuntu</strong></td>
+<td>Moving the mouse and typing for you (the Windows app's "drive" mode): the Linux client refuses it until it has the same consent screen as Windows. There is no orb window or wake word yet; you use the terminal.</td>
+</tr>
+</tbody>
+</table></div>
+<h2>What you need</h2>
+<ul>
+<li>About 25 GB free on the disk you pick (5 GB for the tools, 6 GB for
+  <code>qwen3-vl:8b</code>, 1 GB for speech, the rest for updates and caches).</li>
+<li>16 GB of RAM, or an NVIDIA GPU with 8 GB for a quick model. Ollama finds
+  the GPU by itself when the NVIDIA driver is installed (<code>nvidia-smi</code> shows it).
+  On a smaller PC use <code>--model qwen3-vl:4b</code>.</li>
+<li><code>sudo</code> once, for the Ubuntu packages.</li>
+<li>A microphone for spoken requests (<code>arecord -l</code> lists them).</li>
+</ul>
+<h2>1. Find the big disk</h2>
+<pre><code class="language-bash">lsblk -f        # every disk and partition, with its type (ext4, ntfs) and where it is mounted
+df -h           # free space on each mounted disk
+</code></pre>
+<p>A 2 TB disk shows as about <code>1.8T</code>. Its mount point is in the MOUNTPOINTS
+column, for example <code>/media/prashant/DATA</code> or <code>/mnt/data</code>.</p>
+<ul>
+<li><strong>Not mounted?</strong> Open it once in the Files app, or mount it yourself:
+  <code>sudo mkdir -p /mnt/data &amp;&amp; sudo mount /dev/sdb1 /mnt/data</code> (use the name
+  <code>lsblk</code> shows).</li>
+<li><strong>It must be ext4.</strong> An NTFS or FAT disk (<code>ntfs</code>, <code>exfat</code>, <code>vfat</code> in
+  <code>lsblk -f</code>) cannot hold a Python environment or Ollama's files; the script
+  stops and says so.</li>
+<li><strong>It must be yours.</strong> If you cannot write there:
+  <code>sudo mkdir -p /mnt/data/orbit-home &amp;&amp; sudo chown $USER: /mnt/data/orbit-home</code>.</li>
+</ul>
+<h2>2. Install</h2>
+<p>Replace <code>/mnt/data</code> with your disk's mount point:</p>
+<pre><code class="language-bash">mkdir -p /mnt/data/orbit-home
+git clone https://github.com/prashant977/orbit.git /mnt/data/orbit-home/orbit
+bash /mnt/data/orbit-home/orbit/scripts/ubuntu/install.sh --dir /mnt/data/orbit-home
+</code></pre>
+<p>It takes 15 to 40 minutes, most of it downloads. It shows seven steps:</p>
+<ol>
+<li><strong>Ubuntu packages</strong> with <code>apt</code> (asks for your password once): PortAudio
+   for the microphone, Xvfb and GTK for the checks, build tools.</li>
+<li><strong>Orbit's code</strong> in <code>orbit-home/orbit</code>, updated if it is already there.</li>
+<li><strong>Python 3.12 and Orbit's brain</strong> in <code>orbit-home/orbit/.venv</code>. On Ubuntu
+   22.04, which has Python 3.10, it fetches Python 3.12 into <code>orbit-home/python</code>.</li>
+<li><strong>Rust and the Linux client</strong> (<code>orbit-linux</code>), which looks at the screen and acts.</li>
+<li><strong>Ollama</strong> in <code>orbit-home/ollama</code>, and the model in <code>orbit-home/ollama/models</code>.
+   If Ollama already runs on this PC, Orbit starts its own copy on port 11435.</li>
+<li><strong>Speech models</strong>: Hindi and English (about 870 MB) and the natural voice.</li>
+<li><strong>Checks</strong>: the test suite, the Linux client on a virtual screen, and one
+   real question to your Ollama model, also on a virtual screen. At the end it
+   prints <code>Orbit is ready</code>, or which check failed.</li>
+</ol>
+<p>Add Orbit to your PATH so you can type <code>orbit-ubuntu</code> anywhere:</p>
+<pre><code class="language-bash">echo 'export PATH=&quot;/mnt/data/orbit-home/bin:$PATH&quot;' &gt;&gt; ~/.bashrc &amp;&amp; source ~/.bashrc
+</code></pre>
+<h3>Options</h3>
+<div class="wide"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--model qwen3-vl:4b</code></td>
+<td>a smaller model (any Ollama model that can read pictures)</td>
+</tr>
+<tr>
+<td><code>--use-system-ollama</code></td>
+<td>use the <code>ollama</code> already installed; its models for Orbit still go in <code>--dir</code></td>
+</tr>
+<tr>
+<td><code>--no-ollama</code></td>
+<td>no Ollama: use a key instead (see below)</td>
+</tr>
+<tr>
+<td><code>--no-speech</code></td>
+<td>skip the speech models (typed requests only)</td>
+</tr>
+<tr>
+<td><code>--quick</code></td>
+<td>skip the full test suite</td>
+</tr>
+<tr>
+<td><code>--voice-sample me.wav</code></td>
+<td>also check that a recording of your voice is understood</td>
+</tr>
+</tbody>
+</table></div>
+<h2>3. Use it</h2>
+<pre><code class="language-bash">orbit-ubuntu start                                  # Ollama and the brain, in the background
+orbit-ubuntu ask &quot;open the text editor&quot;             # dry run: prints each step, does nothing
+orbit-ubuntu ask --mode guide &quot;where do I change the wallpaper?&quot;
+orbit-ubuntu ask --mode background &quot;type hello in the search box&quot;
+orbit-ubuntu talk                                   # speak instead of typing
+orbit-ubuntu stop
+</code></pre>
+<p>While it runs, <strong>press Esc twice</strong> to stop everything. Say "stop" or
+"बंद करो" in <code>talk</code> to end it.</p>
+<p>Other commands: <code>orbit-ubuntu status</code>, <code>orbit-ubuntu logs</code>,
+<code>orbit-ubuntu selftest</code> (one question on a virtual screen),
+<code>orbit-ubuntu pull MODEL</code>.</p>
+<h2>4. Your voice</h2>
+<p>Orbit's Hindi and English speech model runs on your PC. To check it with a
+recording, make a 5-second sample and see what Orbit heard:</p>
+<pre><code class="language-bash">arecord -f S16_LE -r 16000 -c 1 -d 5 sample.wav     # speak, for example: &quot;Orbit, open the text editor&quot;
+orbit-ubuntu hear sample.wav
+</code></pre>
+<p>Any 16-bit WAV works; other rates and stereo are converted. Nothing is
+recorded or kept by Orbit itself. To use only English, or another language,
+change <code>ORBIT_STT</code> in <code>orbit-home/orbit.env</code> to <code>parakeet:v3</code> or
+<code>whisper:small</code> and run <code>orbit-ubuntu setup-speech parakeet:v3</code>.</p>
+<h2>5. Choosing the model</h2>
+<p><code>orbit-home/orbit.env</code> holds the settings. To change the model:</p>
+<pre><code class="language-bash">orbit-ubuntu pull qwen3-vl:4b
+sed -i 's/^ORBIT_PROVIDER=.*/ORBIT_PROVIDER=&quot;ollama:qwen3-vl:4b&quot;/' /mnt/data/orbit-home/orbit.env
+orbit-ubuntu stop &amp;&amp; orbit-ubuntu start
+</code></pre>
+<p><code>OLLAMA_HOST=127.0.0.1:11434 /mnt/data/orbit-home/ollama/bin/ollama ps</code> shows
+whether the model runs on the GPU (use port 11435 if the installer chose it). On the CPU an answer can take a minute.</p>
+<p><strong>With a key instead of Ollama:</strong> install with <code>--no-ollama</code>, then set
+<code>ORBIT_PROVIDER="openrouter:google/gemini-3.1-flash-lite"</code> in <code>orbit.env</code> and
+put <code>export OPENROUTER_API_KEY=...</code> in <code>~/.bashrc</code>. Requests and screenshots
+then go to that service.</p>
+<h2>Where everything goes</h2>
+<div class="wide"><table>
+<thead>
+<tr>
+<th>Folder in <code>orbit-home</code></th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>orbit/</code></td>
+<td>Orbit's code, its Python environment (<code>.venv</code>) and the built client</td>
+</tr>
+<tr>
+<td><code>ollama/</code></td>
+<td>Ollama itself and <code>models/</code></td>
+</tr>
+<tr>
+<td><code>models/</code></td>
+<td>the speech models and the natural voice</td>
+</tr>
+<tr>
+<td><code>data/</code></td>
+<td>Orbit's memory and notes</td>
+</tr>
+<tr>
+<td><code>rust/</code>, <code>python/</code>, <code>cache/</code></td>
+<td>build tools and download caches</td>
+</tr>
+<tr>
+<td><code>logs/</code></td>
+<td><code>brain.log</code>, <code>ollama.log</code></td>
+</tr>
+<tr>
+<td><code>bin/orbit-ubuntu</code></td>
+<td>the command you use</td>
+</tr>
+</tbody>
+</table></div>
+<h2>Update and remove</h2>
+<pre><code class="language-bash">cd /mnt/data/orbit-home/orbit &amp;&amp; git pull
+bash scripts/ubuntu/install.sh --dir /mnt/data/orbit-home --quick
+</code></pre>
+<p>To remove Orbit: <code>orbit-ubuntu stop</code>, delete the <code>orbit-home</code> folder, and
+take the PATH line out of <code>~/.bashrc</code>.</p>
+<h2>When something goes wrong</h2>
+<div class="wide"><table>
+<thead>
+<tr>
+<th>You see</th>
+<th>Do this</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>no graphical session</code></td>
+<td>Run it in a terminal on the desktop, not over SSH. Over SSH: <code>export DISPLAY=:0</code> (X11 only).</td>
+</tr>
+<tr>
+<td><code>PortAudio library not found</code></td>
+<td><code>sudo apt install libportaudio2</code></td>
+</tr>
+<tr>
+<td><code>model '...' not found</code></td>
+<td><code>orbit-ubuntu pull</code> then <code>orbit-ubuntu selftest</code></td>
+</tr>
+<tr>
+<td><code>port 8765 is taken</code></td>
+<td>change <code>ORBIT_BRAIN_PORT</code> in <code>orbit.env</code></td>
+</tr>
+<tr>
+<td><code>NTFS or FAT disk</code></td>
+<td>pick an ext4 folder</td>
+</tr>
+<tr>
+<td><code>The speech model ... is not downloaded</code></td>
+<td><code>orbit-ubuntu setup-speech</code></td>
+</tr>
+<tr>
+<td>The end-to-end check fails with <code>gi</code></td>
+<td><code>sudo apt install python3-gi gir1.2-gtk-3.0</code></td>
+</tr>
+<tr>
+<td>Anything else</td>
+<td><code>orbit-ubuntu logs</code>, and open an issue with them</td>
+</tr>
+</tbody>
+</table></div>
+<h2>For developers</h2>
+<pre><code class="language-bash">cd orbit-home/orbit
+.venv/bin/python -m pytest -q                     # brain tests
+cargo test --manifest-path clients/Cargo.toml -p orbit-linux
+FIXTURE_PYTHON=/usr/bin/python3 ORBIT_PYTHON=$PWD/.venv/bin/python clients/linux/scripts/e2e.sh
+</code></pre>
+<p>The Linux client's design, X11 and Wayland parts: <a href="https://github.com/prashant977/orbit/blob/main/clients/README.md#linux-client">clients/README.md</a>.</p>
+</main>
+<footer><span>Orbit, MIT licensed</span><a href="./">Home</a><a href="https://github.com/prashant977/orbit#readme">README</a><a href="https://github.com/prashant977/orbit/blob/main/LICENSE">Licence</a></footer>
+</body>
+</html>
