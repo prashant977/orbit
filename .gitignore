@@ -20,3 +20,6 @@ dist/
 .pytest_cache/
 *.sqlite
 clients/desktop/out/
+
+# Android builds are published as release files, not kept in git
+clients/*.apk

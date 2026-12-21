@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Orbit</string>
+    <string name="accessibility_service_label">Orbit</string>
+    <string name="accessibility_service_description">Lets Orbit read visible buttons and text fields, tap, type and scroll only when you give a command. Password fields are never read. Dry-run is the default.</string>
+</resources>

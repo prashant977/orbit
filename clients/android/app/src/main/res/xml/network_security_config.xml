@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext HTTP is permitted for the user-configured LOCAL llama-server
+     endpoint, which may be 127.0.0.1 or a LAN IP such as 192.168.1.20.
+     Android network-security config cannot wildcard private IP ranges.
+     Only point Orbit at a local server you trust; never expose it publicly. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

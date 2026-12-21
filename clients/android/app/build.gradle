@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.prashant977.orbit'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.prashant977.orbit'
+        minSdk 26
+        targetSdk 34
+        versionCode 29
+        versionName '2.9.0-mvp'
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    ndk {
+        // Nothing Phone 1 is arm64; armeabi-v7a kept for older phones.
+        abiFilters 'arm64-v8a', 'armeabi-v7a'
+    }
+    packagingOptions {
+        jniLibs { useLegacyPackaging true }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+// Dependency-light: native Android APIs + Vosk offline wake (v2.1).
+// Vosk/JNA are Apache 2.0; the SpeechRecognizer loop proved
+// unreliable on-device (error=7 no-match, 0 detections), so wake
+// listening is grammar-constrained offline Vosk. Model (~36 MB)
+// downloads in-app, never bundled.
+dependencies {
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    // JNA 5.18 class files break older D8; 5.14 is the pinned,
+    // verified-compatible version for this toolchain.
+    implementation 'net.java.dev.jna:jna:5.14.0@aar'
+}

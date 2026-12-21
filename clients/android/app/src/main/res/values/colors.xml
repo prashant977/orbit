@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Desktop Orbit palette: docs/index.html (:root) + Theme.swift stratos. -->
+<resources>
+    <color name="orbit_navy">#0B1425</color>
+    <color name="orbit_deep">#070D19</color>
+    <color name="orbit_field">#16213D</color>
+    <color name="orbit_ink">#F1F6FF</color>
+    <color name="orbit_soft">#B9C6DA</color>
+    <color name="orbit_line">#2B3A5C</color>
+    <color name="orbit_pink">#FF8AD6</color>
+    <color name="orbit_cyan">#79D8F2</color>
+    <color name="orbit_amber">#FFB04A</color>
+</resources>
