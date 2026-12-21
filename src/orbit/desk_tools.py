@@ -100,9 +100,10 @@ class Agent:
             self.memory.add_past(asked, answered)
         self._past_at = time.monotonic()
 
-    def forget(self) -> None:
+    def forget(self, everything: bool = True) -> None:
+        """The conversation; `everything`: also the diary of earlier days."""
         self._past.clear()
-        if self.memory is not None:
+        if everything and self.memory is not None:
             self.memory.forget_past()
 
     def _context(self) -> str:

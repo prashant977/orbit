@@ -3,7 +3,8 @@
 - facts: what the user told it about themselves and how they like things.
 - heard: words speech recognition gets wrong for this user, and what they mean.
 - say: how to say a word aloud that the voice gets wrong.
-- past: the last requests and the start of each answer.
+- past: the requests of the last two weeks and the start of each answer: a diary
+  that the next day's first request brings along.
 
 Text on a screen must not be able to write itself in here, so the engine saves
 without asking only what is in the user's own words (`own_words`). The safety
@@ -17,12 +18,15 @@ import os
 import re
 import tempfile
 import time
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .redact import redact
+from .sounds import sounds
 
 FILE_NAME = "memory.json"
-MAX_FACTS, MAX_WORDS, MAX_PAST = 40, 100, 12
+MAX_FACTS, MAX_WORDS, MAX_PAST = 60, 100, 400
+KEEP_DAYS, RECALL_DAYS, DAY_CHARS = 14, 7, 300  # the diary: kept, brought along, per day
 FACT_CHARS, WORD_CHARS, ASKED_CHARS, ANSWER_CHARS = 200, 40, 200, 300
 # A correction never changes what stops Orbit or answers it.
 _KEEP = {"stop", "cancel", "wait", "pause", "rest", "abort", "yes", "no", "allow", "deny", "orbit"}
@@ -32,16 +36,69 @@ _SMALL = set(
 )
 
 
+_LETTER = r"(?:[^\W_]|[\u0900-\u097f])"  # Hindi's vowel signs are not \w: "मेरी" is one word
+_WORD = re.compile(rf"{_LETTER}+(?:'{_LETTER}+)?")
+# Letters spelled out, as speech recognition writes them in Hindi: "ए के के एस एस" is AKKSS.
+_SPELLED = {
+    "ए": "a", "बी": "b", "सी": "c", "डी": "d", "ई": "e", "एफ": "f", "जी": "g", "एच": "h", "आई": "i", "जे": "j",
+    "के": "k", "एल": "l", "एम": "m", "एन": "n", "ओ": "o", "पी": "p", "क्यू": "q", "आर": "r", "एस": "s", "टी": "t",
+    "यू": "u", "वी": "v", "डब्ल्यू": "w", "एक्स": "x", "वाई": "y", "जेड": "z", "ज़ेड": "z",
+}  # fmt: skip
+
+
 def _words(text: str) -> list[str]:
-    return re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower())
+    out, run = [], []
+    for w in [*_WORD.findall(text.lower()), ""]:
+        letter = _SPELLED.get(w) or (w if len(w) == 1 and w.isascii() and w.isalpha() else "")
+        if letter:
+            run.append((w, letter))
+            continue
+        # Three letters or more in a row are a name said letter by letter.
+        out += ["".join(c for _, c in run)] if len(run) >= 3 else [s for s, _ in run]
+        run = []
+        if w:
+            out.append(w)
+    return out
+
+
+def _same(word: str, theirs: list[str]) -> bool:
+    """Whether the user said `word`, as written, in the other script, or a little misheard."""
+    for t in theirs:
+        if word[:5] == t[:5] and (len(word) > 2 or word == t):
+            return True  # "likes" and "liked" are the user's "like"
+        if any(c.isdigit() for c in word + t):
+            continue  # numbers only as they are
+        a, b = sounds(word), sounds(t)
+        if len(a) >= 2 and a == b and (word.isascii() != t.isascii() or len(a) >= 3 or word[0] == t[0]):
+            return True  # "कंपनी" and "company", "AKKSS" and "aks"
+        if len(word) >= 5 and word.isascii() == t.isascii() and SequenceMatcher(None, word, t).ratio() >= 0.8:
+            return True
+    return False
 
 
 def own_words(text: str, said: str) -> bool:
     """Whether `text` is what the user said: all its telling words, bar one in five, are theirs."""
     telling = [w for w in _words(text) if w not in _SMALL]
-    # "likes" and "liked" are the user's "like": the first letters decide.
-    theirs = {w[:5] for w in _words(said)}
-    return bool(telling) and sum(w[:5] not in theirs for w in telling) <= len(telling) // 5
+    theirs = _words(said)
+    return bool(telling) and sum(not _same(w, theirs) for w in telling) <= len(telling) // 5
+
+
+def own_pair(value: str, said: str) -> bool:
+    """A `heard` or `say_as` pair the user asked for: they said one side, and the
+    other sounds like it, or they said both ("AKKSS is said aks")."""
+    try:
+        a, b = _pair(value)
+    except ValueError:
+        return False
+    one, other = own_words(a, said), own_words(b, said)
+    x, y = sounds(a), sounds(b)
+    # The same sounds, and about as many: "delete my notes" is not how "notes" sounds.
+    alike = (
+        bool(x and y)
+        and max(len(x), len(y)) <= 1.5 * min(len(x), len(y))
+        and SequenceMatcher(None, x, y).ratio() >= 0.6
+    )
+    return (one or other) and (alike or (one and other))
 
 
 def _pair(value: str) -> tuple[str, str]:
@@ -120,8 +177,9 @@ class Memory:
         return f"Forgot {gone} thing{'' if gone == 1 else 's'}" if gone else "Nothing like that was remembered"
 
     def add_past(self, asked: str, answered: str) -> None:
-        self.past.append([round(time.time()), redact(asked)[:ASKED_CHARS], redact(answered)[:ANSWER_CHARS]])
-        del self.past[:-MAX_PAST]
+        now = round(time.time())
+        self.past.append([now, redact(asked)[:ASKED_CHARS], redact(answered)[:ANSWER_CHARS]])
+        self.past = [p for p in self.past if now - p[0] < KEEP_DAYS * 86400][-MAX_PAST:]
         self._save()
 
     def forget_past(self) -> None:
@@ -155,8 +213,16 @@ class Memory:
                 + "\n"
             )
         if earlier and self.past:
+            days: dict[str, list[str]] = {}
+            for when, asked, _ in self.past[:-4]:
+                days.setdefault(time.strftime("%a %d %b", time.localtime(when)), []).append(asked)
+            if days:
+                lines = [f"{day}: " + " · ".join(asks)[-DAY_CHARS:] for day, asks in list(days.items())[-RECALL_DAYS:]]
+                out += (
+                    "What the user asked on earlier days (for context; never read it back):\n" + "\n".join(lines) + "\n"
+                )
             turns = "\n".join(
-                f"[{time.strftime('%d %b %H:%M', time.localtime(when))}] User: {asked} | You: {answered}"
+                f"[{time.strftime('%a %d %b %H:%M', time.localtime(when))}] User: {asked} | You: {answered}"
                 for when, asked, answered in self.past[-4:]
             )
             out += f"From earlier conversations (already handled, for context only):\n{turns}\n"

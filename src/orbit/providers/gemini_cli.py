@@ -95,11 +95,13 @@ class GeminiCLIProvider:
                 )
                 self.timing.mark_headers()
                 try:
-                    stdout, stderr = await asyncio.wait_for(
-                        process.communicate(prompt.encode("utf-8")), timeout=self.timeout_s
-                    )
-                except asyncio.TimeoutError as exc:
+                    async with asyncio.timeout(self.timeout_s):
+                        stdout, stderr = await process.communicate(prompt.encode("utf-8"))
+                except TimeoutError as exc:
                     raise ProviderError(f"Gemini CLI took longer than {self.timeout_s:.0f} seconds") from exc
+                finally:
+                    if process.returncode is None:  # timed out or cancelled: it must not go on
+                        process.kill()
                 output = stdout.decode("utf-8", "replace").strip()
                 error = stderr.decode("utf-8", "replace").strip()
                 if process.returncode:

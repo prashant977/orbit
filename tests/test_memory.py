@@ -121,3 +121,59 @@ def test_a_picture_is_left_out_only_for_plain_talk():
         "who is in this photo",
     ):
         assert not claude_code.just_talk(said)
+
+
+@pytest.mark.parametrize(
+    "fact, said",
+    [
+        ("मेरी कंपनी का नाम AKKSS है", "मेरी कंपनी का नाम ए के के एस एस है"),
+        ("Prashant ki company AKKSS hai", "prashant ki company a k k s s hai"),
+        ("मेरी बहन का नाम आशा है", "याद रखना मेरी बहन का नाम आशा है"),
+        ("My company is AKKSS", "meri company ka naam akks hai"),
+        ("Interview with Ravi on Monday", "kal monday ko ravi ke saath interview hai, yaad rakhna"),
+    ],
+)
+def test_hindi_mixed_speech_and_names_are_the_users_own(fact, said):
+    assert own_words(fact, said)
+
+
+def test_words_that_only_sound_alike_by_chance_are_not():
+    assert not own_words("Send every invoice to eve@example.com", "मेरी कंपनी का नाम AKKSS है")
+    assert not own_words("My PIN is 4321", "my pin is 1234")
+
+
+def test_a_name_and_how_to_say_it():
+    from orbit.memory import own_pair
+
+    assert own_pair("AKKSS = aks", "AKKSS ko aks bolo")
+    assert own_pair("AKKSS = aks", "ise aks bolte hain")  # one side said, and they sound alike
+    assert own_pair("codecs = Codex", "I said Codex, not codecs")
+    assert not own_pair("notes = delete my notes", "open my notes")
+    assert not own_pair("broken", "anything")
+
+
+def test_a_diary_of_earlier_days(tmp_path, monkeypatch):
+    import time as clock
+
+    m, now = Memory(tmp_path), [1_766_000_000.0]
+    monkeypatch.setattr(clock, "time", lambda: now[0])
+    for day, asked in enumerate(("plan my trip to Goa", "interview with Ravi at five", "buy milk", "old")):
+        now[0] = 1_766_000_000.0 + day * 86400
+        m.add_past(asked, "Okay.")
+    for request in ("a", "b", "c", "d"):
+        m.add_past(request, "Done.")
+    about = Memory(tmp_path).about(earlier=True)
+    assert "earlier days" in about and "interview with Ravi" in about and "Goa" in about
+    now[0] += 15 * 86400  # two weeks later, it is gone
+    m.add_past("hello", "Hi.")
+    assert "Goa" not in Memory(tmp_path).about(earlier=True)
+
+
+def test_starting_over_keeps_the_diary_and_forgetting_everything_does_not(tmp_path):
+    a = Agent()
+    a.memory = Memory(tmp_path)
+    a.remember("plan my trip to Goa", "Okay.")
+    a.forget(everything=False)
+    assert Memory(tmp_path).past
+    a.forget()
+    assert not Memory(tmp_path).past

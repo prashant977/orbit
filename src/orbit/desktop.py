@@ -81,7 +81,7 @@ _P = {
     r"select all|select everything": ["press ctrl+a"],
     r"save(?: (?:this|it|the file))?": ["press ctrl+s"],
     r"redo(?: (?:that|it))?": ["press ctrl+y"],
-    r"(?:turn (?:the )?)?volume up|turn (?:it|the volume) up|louder": ["press volumeup"] * 5,
+    r"(?:turn (?:the )?)?volume (?:up|app)|turn (?:it|the volume) up|louder": ["press volumeup"] * 5,
     r"(?:turn (?:the )?)?volume down|turn (?:it|the volume) down|quieter": ["press volumedown"] * 5,
     r"(?:un)?mute(?: (?:the )?(?:volume|sound|computer))?": ["press mute"],
     r"(?:take (?:a )?)?screen ?shot": ["press cmd+shift+s"],
@@ -136,7 +136,7 @@ _STOP_FILL = (
 _HALT = re.compile(rf"(?:(?:{_STOP_FILL})\s+)*(?:{_STOPS})(?:\s+(?:{_STOPS}|{_STOP_FILL}))*", re.I)
 _HALT_WORD = re.compile(r"(?<!\w)(?:stop|स्ट(?:ॉ|ो|ौ)प|रुको|रुक जाओ|चुप)(?!\w)", re.I)
 # The wake word, with the ways Whisper spells it when it mishears.
-_ORBIT = r"orbits?|or bit|orbet|orbid|orbeat|(?:ऑ|ओ|अ|आ|औ)र् ?[बवभ](?:ि|ी|े|ै)+[टतडदठथ]्?"
+_ORBIT = r"orbits?|or bit|orbet|orbid|orbeat|(?:आ|अ)?(?:ऑ|ओ|अ|आ|औ)र् ?[बवभ](?:ि|ी|े|ै)+[टतडदठथ]्?"
 _CALL = r"hey|hi|hello|ok|okay|listen|yo|हे|हाय|है|हैलो|हेलो|सुनो|ओके|अरे"  # said around it: "hey Orbit", "Orbit, listen"
 ANYTHING = "*"  # wake setting: every sentence is a request
 WAKE_WAIT_S = 8.0  # after the wake word alone, how long the request may take to start
@@ -500,7 +500,7 @@ class Engine:
         self.memory = None  # memory.Memory, from run() on
         self.blind = False  # a Wayland session: no program may see or use the others' windows
         self.full = False  # full access: the user chose in Settings not to be asked
-        self._said: deque[str] = deque(maxlen=6)  # the user's own last words
+        self._said: deque[str] = deque(maxlen=20)  # the user's own last words
         self.picture = None  # what `sketch` copied from the screen, only in memory
         self.pc = None  # (pc.Files, pc.System), made when first needed
         self.setup = ""  # what the chosen AI still needs: sign_in, install or key
@@ -1600,8 +1600,8 @@ class Engine:
         if _QUIT.fullmatch(text.strip(" .!?")):
             self.emit("quit_app")
             return
-        if self.claude is not None and _FORGET.fullmatch(text.strip(" .!?")):
-            self.claude.forget()
+        if self.claude is not None and (m := _FORGET.fullmatch(text.strip(" .!?"))):
+            self.claude.forget(everything=not m[0].lower().startswith(("start", "let's start")))
             self.emit("result", status="done", text="Okay, fresh start.")
             return
         if answer := await asyncio.to_thread(instant_answer, text):
@@ -2079,16 +2079,20 @@ class _Desk:
         _, s = await asyncio.to_thread(self._pc)
         return await self._do("system", action, value, lambda: getattr(s, action)(value))
 
-    async def _users_own(self, value: str, question: str, why: str) -> str:
+    async def _users_own(self, value: str, question: str, why: str, pair: bool = False) -> str:
         """ "" when `value` may be kept: the user said it, or allows it now.
         Full access does not cover it, or a web page could leave orders."""
-        from .memory import own_words
+        from .memory import own_pair, own_words
 
         engine = self.engine
-        if own_words(value, " ".join(engine._said)):
+        said = " ".join(engine._said)
+        if (own_pair if pair else own_words)(value, said):
             return ""
         if engine.full:
-            return "Not saved: these are not the user's own words. Ask them to say it."
+            return (
+                "Not saved: these are not the user's own words. Save it as they said it, in their language "
+                f"and words (they said: {' | '.join(list(engine._said)[-3:])[-600:]}), or ask them to say it."
+            )
         return "" if await engine.ask_user(question, why) else "The user did not allow it."
 
     async def _learn(self, action: str, value: str) -> str:
@@ -2096,7 +2100,9 @@ class _Desk:
         if memory is None:
             return "Not done: there is no memory here"
         if action != "forget" and (
-            no := await self._users_own(value, f"Remember: {value[:200]}", "it is kept between conversations")
+            no := await self._users_own(
+                value, f"Remember: {value[:200]}", "it is kept between conversations", action in ("heard", "say_as")
+            )
         ):
             return no
         try:
